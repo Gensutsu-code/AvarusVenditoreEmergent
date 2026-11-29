@@ -10,7 +10,11 @@ router = APIRouter()
 
 @router.post("/returns")
 async def create_return(data: dict, user=Depends(get_current_user)):
-    """Create a return request"""
+    return await _create_return(data, user)
+
+
+async def _create_return(data, user, admin_received=False):
+    """Customer evidence and admin-confirmed receipt follow the same order/quantity limits."""
     return_type = data.get("type")  # "return" or "warranty"
     order_id = data.get("order_id")
     items = data.get("items", [])
@@ -32,7 +36,7 @@ async def create_return(data: dict, user=Depends(get_current_user)):
 
     if return_type == "warranty" and not warranty_enabled:
         raise HTTPException(status_code=400, detail="Гарантийный возврат сейчас недоступен")
-    if min_photos > 0 and (not isinstance(photos, list) or len(photos) < min_photos):
+    if not admin_received and min_photos > 0 and (not isinstance(photos, list) or len(photos) < min_photos):
         raise HTTPException(status_code=400, detail=f"Необходимо приложить минимум {min_photos} фото")
 
     order = await db.orders.find_one({"id": order_id, "user_id": user["id"]}, {"_id": 0})
@@ -59,6 +63,18 @@ async def create_return(data: dict, user=Depends(get_current_user)):
                 raise
             except (ValueError, TypeError):
                 pass
+
+    # Native orders represent one entry per SKU; combine duplicates before testing the remaining quantity.
+    combined = {}
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("product_id"), str):
+            raise HTTPException(422,"Проверьте позиции возврата")
+        quantity = item.get("quantity",1)
+        if type(quantity) is not int or quantity < 1:
+            raise HTTPException(422,"Количество к возврату должно быть положительным целым числом")
+        pid = item["product_id"]
+        combined[pid] = combined.get(pid,0)+quantity
+    items = [{"product_id":pid,"quantity":qty} for pid,qty in combined.items()]
 
     # Validate items belong to the order
     order_item_ids = {item.get("product_id") for item in order.get("items", [])}
@@ -117,7 +133,8 @@ async def create_return(data: dict, user=Depends(get_current_user)):
 
     # Pre-compute user's yearly_total + program level info (for "return" type)
     program_infos = []  # list of dicts {id, cashback_pct, contrib_type, contrib_pct}
-    if return_type == "return":
+    private_snapshot = await db.partner_order_snapshots.find_one({"_id":order_id},{"_id":1})
+    if return_type == "return" and not private_snapshot:
         programs = await db.bonus_programs.find({"enabled": True}, {"_id": 0}).to_list(10)
         current_year = datetime.now(timezone.utc).year
         year_start = f"{current_year}-01-01T00:00:00"
@@ -158,7 +175,14 @@ async def create_return(data: dict, user=Depends(get_current_user)):
         order_shipped = int(order_shipped) if order_shipped is not None else int(order_item.get("quantity", 1) or 1)
         raw_qty = item.get("quantity", 1)
         qty = min(int(raw_qty) if raw_qty is not None else 1, order_shipped)
-        item_total = order_item.get("price", 0) * qty
+        if order_item.get("total") is not None:
+            from partner_service import kopecks, rub
+            total_cents = kopecks(order_item["total"])
+            quantity = order_item["quantity"]
+            prior = already_returned.get(pid,0)
+            item_total = rub((total_cents*(prior+qty))//quantity-(total_cents*prior)//quantity)
+        else:
+            item_total = order_item.get("price", 0) * qty
 
         if return_type == "return":
             deduction = round(item_total * (fee_percent / 100), 2)
@@ -261,6 +285,14 @@ async def get_all_returns(user=Depends(get_current_user)):
 
 @router.put("/admin/returns/{return_id}/approve")
 async def approve_return(return_id: str, data: dict = None, user=Depends(get_current_user)):
+    row = await db.returns.find_one({"id":return_id},{"order_id":1})
+    if not row:
+        raise HTTPException(404,"Возврат не найден")
+    from purchase_transaction import private_transition
+    return await private_transition(row["order_id"],lambda: _approve_return(return_id,data,user))
+
+
+async def _approve_return(return_id, data, user, items_by_line=None):
     """Admin: approve return request"""
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
@@ -329,6 +361,10 @@ async def approve_return(return_id: str, data: dict = None, user=Depends(get_cur
 
         from routes.rewards import deduct_return_cashback
         await deduct_return_cashback(ret)
+        from partner_service import settle_order
+        from purchase_transaction import current_session
+        quantities = {it["product_id"]:int(it["quantity"]) for it in ret["items"]}
+        await settle_order(ret["order_id"],return_id,"return",quantities,session=current_session(),items_by_line=items_by_line)
 
         # Deduct bonus points per-program (uses stored breakdown when available)
         bonus_deduction = ret.get("total_bonus_deduction", 0)
@@ -414,3 +450,26 @@ async def reject_return(return_id: str, data: dict = None, user=Depends(get_curr
     )
 
     return {"message": "Return rejected", "status": "rejected"}
+
+
+async def admin_partner_return(order_id, items_by_product, request_id, admin, items_by_line=None):
+    from purchase_transaction import private_transition
+    from partner_service import fingerprint, require
+    require(admin.get("role")=="admin","Нет доступа",403)
+    key = fingerprint([order_id,request_id])
+    digest = fingerprint([items_by_product,items_by_line])
+    async def apply():
+        existing = await db.partner_return_requests.find_one({"_id":key})
+        if existing:
+            require(existing["digest"]==digest,"Номер операции уже использован",409)
+            return existing["result"]
+        order = await db.orders.find_one({"id":order_id},{"user_id":1})
+        require(order and await db.partner_order_snapshots.find_one({"_id":order_id},{"_id":1}),"Заказ не найден",404)
+        buyer = await db.users.find_one({"id":order["user_id"]},{"id":1,"name":1,"email":1})
+        require(buyer,"Покупатель не найден",404)
+        items = [{"product_id":pid,"quantity":qty} for pid,qty in items_by_product.items()]
+        claim = await _create_return({"order_id":order_id,"type":"return","items":items,"reason":"Возврат принят администратором"}, buyer, admin_received=True)
+        result = await _approve_return(claim["id"],{},admin,items_by_line)
+        await db.partner_return_requests.insert_one({"_id":key,"digest":digest,"result":result})
+        return result
+    return await private_transition(order_id,apply)

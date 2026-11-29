@@ -11,8 +11,11 @@ import logging
 from database import db, get_current_user
 from models import ChatMessage
 from notify import notify_user, notify_admin
+from pymongo import ReturnDocument
+from routes.finder_handoff import router as finder_handoff_router
 
 router = APIRouter(tags=["chat"])
+router.include_router(finder_handoff_router)
 
 TELEGRAM_CHAT_BOT_TOKEN = os.environ.get('TELEGRAM_CHAT_BOT_TOKEN')
 
@@ -122,19 +125,25 @@ def _outside_work_hours(cfg: dict) -> bool:
     return local.weekday() not in cfg["work_days"] or not (cfg["work_start"] <= hhmm < cfg["work_end"])
 
 
+async def ensure_customer_chat(owner_id: str, name: str, email: str):
+    """Reuse legacy chats; concurrent first messages share a single MongoDB identity."""
+    chat = await db.chats.find_one({"user_id": owner_id}, {"id": 1})
+    if chat:
+        return chat["id"]
+    now = _now()
+    record = {"id": str(uuid.uuid4()), "user_id": owner_id, "user_name": name, "user_email": email,
+              "created_at": now, "updated_at": now, "pinned": False, "labels": []}
+    chat = await db.chats.find_one_and_update(
+        {"_id": f"customer-chat:{owner_id}"}, {"$setOnInsert": record}, upsert=True,
+        projection={"id": 1}, return_document=ReturnDocument.AFTER)
+    return chat["id"]
+
+
 async def _post_client_message(owner_id: str, name: str, email: str, text: str, message_type: str = "text", extra: dict = None):
     """Store a client's (or guest's) message, forward it and auto-reply outside work hours."""
     from routes.features import fsettings
-    chat = await db.chats.find_one({"user_id": owner_id})
-    if not chat:
-        chat_id = str(uuid.uuid4())
-        await db.chats.insert_one({
-            "id": chat_id, "user_id": owner_id, "user_name": name, "user_email": email,
-            "created_at": _now(), "updated_at": _now(), "pinned": False, "labels": [],
-        })
-    else:
-        chat_id = chat["id"]
-        await db.chats.update_one({"id": chat_id}, {"$set": {"updated_at": _now()}})
+    chat_id = await ensure_customer_chat(owner_id, name, email)
+    await db.chats.update_one({"id": chat_id}, {"$max": {"updated_at": _now()}})
 
     msg_id = str(uuid.uuid4())
     await db.chat_messages.insert_one({
@@ -223,7 +232,7 @@ async def guest_messages(session_id: str):
     chat = await db.chats.find_one({"user_id": _guest_owner(session_id)})
     if not chat:
         return {"messages": [], "chat_id": None}
-    messages = await db.chat_messages.find({"chat_id": chat["id"]}, {"_id": 0}).sort("created_at", 1).to_list(500)
+    messages = (await db.chat_messages.find({"chat_id": chat["id"]}, {"_id": 0, "finder_photos": 0}).sort("created_at", -1).to_list(500))[::-1]
     return {"messages": messages, "chat_id": chat["id"]}
 
 
@@ -234,7 +243,7 @@ async def get_chat_messages(user=Depends(get_current_user)):
     if not chat:
         return {"messages": [], "chat_id": None}
     
-    messages = await db.chat_messages.find({"chat_id": chat["id"]}, {"_id": 0}).sort("created_at", 1).to_list(500)
+    messages = (await db.chat_messages.find({"chat_id": chat["id"]}, {"_id": 0, "finder_photos": 0}).sort("created_at", -1).to_list(500))[::-1]
     return {"messages": messages, "chat_id": chat["id"]}
 
 
@@ -268,12 +277,17 @@ async def mark_messages_read(user=Depends(get_current_user)):
 # ==================== ADMIN CHAT ====================
 
 @router.get("/admin/chats")
-async def get_all_chats(user=Depends(get_current_user)):
+async def get_all_chats(user=Depends(get_current_user), user_id: str = None, chat_id: str = None):
     """Get all chats for admin"""
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     
-    chats = await db.chats.find({}, {"_id": 0}).sort([("pinned", -1), ("updated_at", -1)]).to_list(100)
+    query = {}
+    if user_id:
+        query["user_id"] = user_id
+    if chat_id:
+        query["id"] = chat_id
+    chats = await db.chats.find(query, {"_id": 0}).sort([("pinned", -1), ("updated_at", -1)]).to_list(100)
     
     for chat in chats:
         unread_count = await db.chat_messages.count_documents({
@@ -298,7 +312,7 @@ async def get_chat_messages_admin(chat_id: str, user=Depends(get_current_user)):
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     
-    messages = await db.chat_messages.find({"chat_id": chat_id}, {"_id": 0}).sort("created_at", 1).to_list(500)
+    messages = (await db.chat_messages.find({"chat_id": chat_id}, {"_id": 0, "finder_photos": 0}).sort("created_at", -1).to_list(500))[::-1]
     
     await db.chat_messages.update_many(
         {"chat_id": chat_id, "sender_type": "user", "read": False},
@@ -308,8 +322,14 @@ async def get_chat_messages_admin(chat_id: str, user=Depends(get_current_user)):
     return {"messages": messages}
 
 
+class AdminChatReply(ChatMessage):
+    file_url: str = Field(default="", max_length=2048)
+    filename: str = Field(default="", max_length=200)
+    message_type: str = "text"
+
+
 @router.post("/admin/chats/{chat_id}/send")
-async def send_admin_message(chat_id: str, message: ChatMessage, user=Depends(get_current_user)):
+async def send_admin_message(chat_id: str, message: AdminChatReply, user=Depends(get_current_user)):
     """Send message as admin"""
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
@@ -318,6 +338,15 @@ async def send_admin_message(chat_id: str, message: ChatMessage, user=Depends(ge
     if not chat:
         raise HTTPException(status_code=404, detail="Chat not found")
     
+    extra = {}
+    if message.file_url:
+        _require_attachments()
+        if not message.file_url.startswith("https://") or message.message_type not in {"image", "video", "file"}:
+            raise HTTPException(status_code=400, detail="Некорректное вложение")
+        extra = {"file_url": message.file_url, "filename": message.filename}
+    elif not message.text.strip():
+        raise HTTPException(status_code=400, detail="Введите сообщение")
+
     msg_id = str(uuid.uuid4())
     chat_message = {
         "id": msg_id,
@@ -326,7 +355,8 @@ async def send_admin_message(chat_id: str, message: ChatMessage, user=Depends(ge
         "user_name": user["name"],
         "text": message.text,
         "sender_type": "admin",
-        "message_type": "text",
+        "message_type": message.message_type if extra else "text",
+        **extra,
         "created_at": datetime.now(timezone.utc).isoformat(),
         "read": False,
         "edited": False
@@ -336,10 +366,11 @@ async def send_admin_message(chat_id: str, message: ChatMessage, user=Depends(ge
     await db.chats.update_one({"id": chat_id}, {"$set": {"updated_at": datetime.now(timezone.utc).isoformat()}})
     
     # Send reply to Telegram
-    await send_admin_reply_to_telegram(chat_id, message.text)
+    summary = message.text or message.filename or "Вложение"
+    await send_admin_reply_to_telegram(chat_id, "\n".join(filter(None, [summary, message.file_url])))
     
     # Notify client about admin reply
-    await notify_user(chat["user_id"], "chat", "Ответ поддержки", f"{message.text[:80]}", "/chat")
+    await notify_user(chat["user_id"], "chat", "Ответ поддержки", summary[:80], "/chat")
     
     return {"id": msg_id}
 

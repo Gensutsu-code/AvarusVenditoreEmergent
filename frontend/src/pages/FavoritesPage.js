@@ -75,7 +75,7 @@ export default function FavoritesPage() {
     }));
   };
 
-  const formatPrice = (price) => new Intl.NumberFormat('ru-RU').format(Math.round(price));
+  const formatPrice = (price) => new Intl.NumberFormat('ru-RU').format(price);
 
   if (!user) return null;
 

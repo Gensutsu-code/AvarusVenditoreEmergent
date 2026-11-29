@@ -1,9 +1,11 @@
+import { FinderPhotos } from '../components/FinderHandoff';
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
-import { MessageCircle, Send, Paperclip, User, Clock, CheckCheck, Search, X, Play, Tag, Check, XCircle, Loader2, Package, Pin, Trash2, ShoppingCart } from 'lucide-react';
+import { MessageCircle, Send, Paperclip, User, Clock, CheckCheck, Search, X, Play, Tag, Check, XCircle, Loader2, Package, Pin, Trash2, Copy, Pencil, Download, ZoomIn, ZoomOut } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
+import { SaveAdminList } from '../components/admin/AdminSavedLists';
 import { Textarea } from '../components/ui/textarea';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -12,15 +14,28 @@ import { motion } from 'framer-motion';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
-// Media lightbox components
-const ImageLightbox = ({ src, onClose }) => (
-  <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4" onClick={onClose}>
-    <button className="absolute top-4 right-4 text-white hover:text-zinc-300" onClick={onClose}>
-      <X className="w-8 h-8" />
-    </button>
-    <img src={src} alt="" className="max-w-full max-h-full object-contain rounded-lg" onClick={(e) => e.stopPropagation()} />
-  </div>
-);
+function mediaUrl(value) {
+  if (!value) return '';
+  if (value.startsWith('blob:' + window.location.origin + '/')) return value;
+  if (/^https?:\/\//i.test(value)) return value;
+  if (value.startsWith('/') && !value.startsWith('//')) {
+    return (process.env.REACT_APP_BACKEND_URL || '') + (value.startsWith('/uploads/') ? '/api' : '') + value;
+  }
+  return '';
+}
+
+function ImageLightbox({ src, onClose }) {
+  const [scale, setScale] = useState(1);
+  return <div role="dialog" aria-label="Изображение из чата" className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/90 p-4" onClick={onClose}>
+    <img src={src} alt="Увеличенное вложение" style={{ transform: `scale(${scale})` }} className="max-h-[85vh] max-w-full object-contain" onClick={e => e.stopPropagation()} />
+    <button type="button" className="absolute right-4 top-4 text-white" onClick={onClose} aria-label="Закрыть"><X /></button>
+    <div className="absolute bottom-5 flex items-center gap-4 rounded-full bg-black/70 px-4 py-2 text-white" onClick={e => e.stopPropagation()}>
+      <button aria-label="Уменьшить изображение" disabled={scale <= .5} onClick={() => setScale(Math.max(.5, scale - .25))}><ZoomOut size={18}/></button>
+      {scale * 100}%
+      <button aria-label="Увеличить изображение" disabled={scale >= 3} onClick={() => setScale(Math.min(3, scale + .25))}><ZoomIn size={18}/></button>
+    </div>
+  </div>;
+}
 
 const VideoLightbox = ({ src, onClose }) => (
   <div className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4" onClick={onClose}>
@@ -28,17 +43,22 @@ const VideoLightbox = ({ src, onClose }) => (
       <X className="w-8 h-8" />
     </button>
     <div className="max-w-4xl w-full aspect-video" onClick={(e) => e.stopPropagation()}>
-      <video src={src} controls autoPlay className="w-full h-full rounded-lg bg-black">
+      {/^https:\/\/drive\.google\.com\/file\/d\/[\w-]+\/preview(?:[?#]|$)/.test(src)
+        ? <iframe src={src} title="Видео из чата" className="h-full w-full" allowFullScreen />
+        : <video src={src} controls autoPlay className="w-full h-full rounded-lg bg-black">
         Ваш браузер не поддерживает видео
-      </video>
+      </video>}
     </div>
   </div>
 );
 
-export default function AdminChatsPage() {
+export default function AdminChatsPage({ activeTab = 'chats' }) {
   const { user, loading: authLoading } = useAuth();
   const { isDark } = useTheme();
   const navigate = useNavigate();
+  const [params,setParams] = useSearchParams();
+  const chatId = params.get('chat') || params.get('chatId');
+  const requestId = params.get('request') || params.get('requestId');
   
   const [chats, setChats] = useState([]);
   const [selectedChat, setSelectedChat] = useState(null);
@@ -47,8 +67,9 @@ export default function AdminChatsPage() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeTab, setActiveTab] = useState('chats'); // 'chats' | 'discounts'
   const [discountRequests, setDiscountRequests] = useState([]);
+  const waitingPrices=params.get('waiting')==='1';
+  const visibleDiscounts=waitingPrices ? discountRequests.filter(req=>req.status==='pending' || req.status==='processing') : discountRequests;
   const [selectedRequest, setSelectedRequest] = useState(null);
   const [adminResponse, setAdminResponse] = useState('');
   const [adminPrice, setAdminPrice] = useState('');
@@ -59,8 +80,6 @@ export default function AdminChatsPage() {
   const [offerPrice, setOfferPrice] = useState('');
   const [offerQty, setOfferQty] = useState('');
   const [offerDelivery, setOfferDelivery] = useState('');
-  const [cartDiscountRequests, setCartDiscountRequests] = useState([]);
-  const [cartApproveInputs, setCartApproveInputs] = useState({});
   
   // Lightbox states
   const [lightboxImage, setLightboxImage] = useState(null);
@@ -68,6 +87,9 @@ export default function AdminChatsPage() {
   
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
+  const selectedChatId = useRef(null);
+  const [attachment, setAttachment] = useState(null);
+  const [labelMenu, setLabelMenu] = useState(false);
 
   useEffect(() => {
     if (authLoading) return;
@@ -79,16 +101,14 @@ export default function AdminChatsPage() {
       navigate('/');
       return;
     }
-    fetchChats();
-    fetchDiscountRequests();
-    fetchProductRequests();
-    fetchCartDiscountRequests();
-  }, [user, authLoading, navigate]);
+    const load = { chats: fetchChats, discounts: fetchDiscountRequests, products: fetchProductRequests }[activeTab];
+    load().finally(() => setLoading(false));
+  }, [user, authLoading, navigate, activeTab, chatId]);
 
   // Polling for new messages
   const fetchMessagesRef = useRef(null);
   useEffect(() => {
-    if (!user || user.role !== 'admin') return;
+    if (!user || user.role !== 'admin' || activeTab !== 'chats') return;
     
     const interval = setInterval(() => {
       fetchChats();
@@ -98,7 +118,7 @@ export default function AdminChatsPage() {
     }, 5000);
     
     return () => clearInterval(interval);
-  }, [user, selectedChat, fetchMessagesRef]);
+  }, [user, selectedChat?.id, activeTab, chatId]);
 
   // Scroll to bottom when messages change
   useEffect(() => {
@@ -108,7 +128,13 @@ export default function AdminChatsPage() {
   const fetchChats = async () => {
     try {
       const res = await axios.get(`${API}/admin/chats`);
-      setChats(res.data);
+      let rows = res.data;
+      if (chatId && !rows.some(chat => chat.id === chatId)) {
+        const linked = await axios.get(`${API}/admin/chats`, {params: {chat_id: chatId}});
+        rows = [...rows, ...linked.data];
+      }
+      setChats(rows);
+      setSelectedChat(prev => prev ? rows.find(chat => chat.id === prev.id) || null : null);
     } catch (err) {
       console.error('Failed to fetch chats', err);
     } finally {
@@ -195,37 +221,6 @@ export default function AdminChatsPage() {
     }
   };
 
-  const fetchCartDiscountRequests = async () => {
-    try {
-      const res = await axios.get(`${API}/admin/cart-discount-requests`);
-      setCartDiscountRequests(res.data || []);
-    } catch (err) {
-      console.error('Failed to fetch cart discount requests', err);
-    }
-  };
-
-  const approveCartDiscount = async (id) => {
-    const pct = Number(cartApproveInputs[id]);
-    if (!pct || pct <= 0 || pct > 90) { toast.error('Введите процент от 1 до 90'); return; }
-    setProcessing(true);
-    try {
-      await axios.put(`${API}/admin/cart-discount-requests/${id}/approve`, { admin_percent: pct });
-      toast.success('Скидка на корзину одобрена');
-      fetchCartDiscountRequests();
-    } catch (e) { toast.error(e.response?.data?.detail || 'Ошибка'); }
-    finally { setProcessing(false); }
-  };
-
-  const rejectCartDiscount = async (id) => {
-    setProcessing(true);
-    try {
-      await axios.put(`${API}/admin/cart-discount-requests/${id}/reject`, { response_message: '' });
-      toast.success('Запрос отклонён');
-      fetchCartDiscountRequests();
-    } catch (e) { toast.error(e.response?.data?.detail || 'Ошибка'); }
-    finally { setProcessing(false); }
-  };
-
   const [aiDrafting, setAiDrafting] = useState(false);
   const generateAiDraft = async () => {
     if (!selectedChat || aiDrafting) return;
@@ -297,6 +292,7 @@ export default function AdminChatsPage() {
     try {
       const res = await axios.get(`${API}/admin/chats/${chatId}/messages`);
       const msgs = Array.isArray(res.data) ? res.data : (res.data.messages || []);
+      if (selectedChatId.current !== chatId) return;
       setMessages(msgs);
       // Mark as read via client endpoint  
       fetchChats(); // Refresh unread count
@@ -309,31 +305,102 @@ export default function AdminChatsPage() {
   fetchMessagesRef.current = fetchMessages;
 
   const selectChat = (chat) => {
+    if (selectedChatId.current !== chat.id) {
+      selectedChatId.current = chat.id;
+      setMessages([]);
+      setNewMessage('');
+      setAttachment(null);
+      setLabelMenu(false);
+    }
     setSelectedChat(chat);
     fetchMessages(chat.id);
   };
 
+  const selectDiscountRequest = (req) => {
+    setSelectedRequest(req);
+    setAdminResponse(req.admin_response || '');
+    setAdminPrice(req.product_id ? String(req.individual_price ?? '') : String(req.offered_discount ?? req.requested_discount ?? ''));
+  };
+  const selectProductRequest = (req) => {
+    setSelectedProductReq(req);
+    setProductReqResponse(req.admin_response || '');
+    setOfferPrice(String(req.offer_price ?? ''));
+    setOfferQty(String(req.offer_quantity ?? ''));
+    setOfferDelivery(String(req.offer_delivery_days ?? ''));
+  };
+
+  const openedLink = useRef(null);
+  useEffect(() => {
+    const id = activeTab === 'chats' ? chatId : requestId;
+    if (!id) {
+      openedLink.current = null;
+      return;
+    }
+    const link = activeTab + '/' + id;
+    if (openedLink.current === link) return;
+    const list = activeTab === 'chats' ? chats : activeTab === 'discounts' ? discountRequests : productRequests;
+    const record = list.find(item => String(item.id) === id);
+    if (!record) return;
+    openedLink.current = link;
+    if (activeTab === 'chats') {
+      selectChat(record);
+    } else if (activeTab === 'discounts') selectDiscountRequest(record);
+    else selectProductRequest(record);
+  }, [activeTab, chatId, requestId, chats, discountRequests, productRequests]);
+
   const sendMessage = async (e) => {
     e.preventDefault();
-    if (!newMessage.trim() || !selectedChat || sending) return;
-    
+    if ((!newMessage.trim() && !attachment) || !selectedChat || sending) return;
+    const destination = selectedChat.id;
     setSending(true);
     try {
-      await axios.post(`${API}/admin/chats/${selectedChat.id}/send`, {
-        text: newMessage.trim()
+      let attached = attachment;
+      if (attached && !attached.url) {
+        const form = new FormData();
+        form.append('file', attached.file);
+        const { data } = await axios.post(`${API}/chat/upload`, form);
+        if (!/^https:\/\//i.test(data.url || '')) throw new Error('Не удалось загрузить файл');
+        attached = { ...attached, url: data.url, messageType: data.is_image ? 'image' : data.is_video ? 'video' : 'file' };
+        if (selectedChatId.current === destination) setAttachment(attached);
+      }
+      await axios.post(`${API}/admin/chats/${destination}/send`, {
+        text: newMessage.trim(),
+        ...(attached && {file_url: attached.url, filename: attached.file.name, message_type: attached.messageType}),
       });
-      setNewMessage('');
-      fetchMessages(selectedChat.id, false);
+      if (selectedChatId.current === destination) {
+        setNewMessage('');
+        setAttachment(null);
+        fetchMessages(destination, false);
+      }
     } catch (err) {
-      toast.error('Ошибка отправки сообщения');
+      toast.error(err.response?.data?.detail || 'Не удалось отправить сообщение');
     } finally {
       setSending(false);
     }
   };
 
-  const handleFileUpload = async (e) => {
-    toast.info('Загрузка файлов в чат пока не поддерживается');
-    if (fileInputRef.current) fileInputRef.current.value = '';
+  const selectAttachment = e => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 20 * 1024 * 1024) return toast.error('Максимальный размер вложения — 20 МБ');
+    setAttachment({ file });
+  };
+
+  const updateMessage = async (msg, remove = false) => {
+    const chatId = selectedChat.id;
+    const endpoint = `${API}/admin/chats/${chatId}/messages/${msg.id}`;
+    try {
+      if (remove) {
+        if (!window.confirm('Удалить это сообщение?')) return;
+        await axios.delete(endpoint);
+      } else {
+        const text = window.prompt('Редактировать сообщение', msg.text)?.trim();
+        if (!text || text === msg.text) return;
+        await axios.put(endpoint, { text });
+      }
+      if (selectedChatId.current === chatId) await fetchMessages(chatId, false);
+    } catch { toast.error('Не удалось изменить сообщение'); }
   };
 
   const formatTime = (dateStr) => {
@@ -376,12 +443,12 @@ export default function AdminChatsPage() {
   const updateLabel = async (chatId, label) => {
     try {
       await axios.put(`${API}/admin/chats/${chatId}/label?label=${encodeURIComponent(label)}`);
+      setLabelMenu(false);
       fetchChats();
     } catch { toast.error('Ошибка'); }
   };
 
   const LABELS = [
-    { value: '', label: 'Без метки', color: '' },
     { value: 'important', label: 'Важный', color: 'bg-red-500' },
     { value: 'vip', label: 'VIP', color: 'bg-yellow-500' },
     { value: 'resolved', label: 'Решён', color: 'bg-green-500' },
@@ -395,14 +462,9 @@ export default function AdminChatsPage() {
     chat.user_email?.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const totalUnread = chats.reduce((sum, chat) => sum + (chat.unread_count || 0), 0);
-  const pendingDiscounts = discountRequests.filter(r => r.status === 'pending').length;
-  const pendingProductReqs = productRequests.filter(r => r.status === 'pending').length;
-  const pendingCartDiscounts = cartDiscountRequests.filter(r => r.status === 'pending').length;
-
   if (authLoading || loading) {
     return (
-      <div className={`min-h-screen flex items-center justify-center ${isDark ? 'bg-zinc-950' : ''}`}>
+      <div className={`min-h-48 flex items-center justify-center ${isDark ? 'bg-zinc-950' : ''}`}>
         <motion.div 
           className={`w-8 h-8 border-2 ${isDark ? 'border-orange-500' : 'border-teal-500'} border-t-transparent rounded-full`}
           animate={{ rotate: 360 }}
@@ -413,93 +475,30 @@ export default function AdminChatsPage() {
   }
 
   return (
-    <div className={`min-h-screen ${isDark ? 'bg-zinc-950' : ''}`} data-testid="admin-chats-page">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Header with tabs */}
-        <div className="mb-6">
-          <h1 className={`text-2xl md:text-3xl font-bold tracking-tight uppercase mb-4 ${isDark ? 'text-white' : 'text-slate-800'}`}>
-            <span className={`bg-gradient-to-r ${isDark ? 'from-orange-400 to-orange-600' : 'from-teal-500 to-emerald-500'} bg-clip-text text-transparent`}>
-              Коммуникации
-            </span>
-          </h1>
-          <div className="flex gap-2">
-            <button
-              onClick={() => setActiveTab('chats')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-                activeTab === 'chats'
-                  ? isDark ? 'bg-orange-500 text-white' : 'bg-teal-500 text-white'
-                  : isDark ? 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700' : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'
-              }`}
-              data-testid="tab-chats"
-            >
-              <MessageCircle className="w-4 h-4" />
-              Чаты
-              {totalUnread > 0 && (
-                <span className="px-1.5 py-0.5 text-xs bg-red-500 text-white rounded-full">{totalUnread}</span>
-              )}
-            </button>
-            <button
-              onClick={() => { setActiveTab('discounts'); fetchDiscountRequests(); }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-                activeTab === 'discounts'
-                  ? 'bg-rose-500 text-white'
-                  : isDark ? 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700' : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'
-              }`}
-              data-testid="tab-discounts"
-            >
-              <Tag className="w-4 h-4" />
-              Запросы на скидку
-              {pendingDiscounts > 0 && (
-                <span className="px-1.5 py-0.5 text-xs bg-red-500 text-white rounded-full">{pendingDiscounts}</span>
-              )}
-            </button>
-            <button
-              onClick={() => { setActiveTab('products'); fetchProductRequests(); }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-                activeTab === 'products'
-                  ? 'bg-blue-500 text-white'
-                  : isDark ? 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700' : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'
-              }`}
-              data-testid="tab-product-requests"
-            >
-              <Package className="w-4 h-4" />
-              Запросы товара
-              {pendingProductReqs > 0 && (
-                <span className="px-1.5 py-0.5 text-xs bg-red-500 text-white rounded-full">{pendingProductReqs}</span>
-              )}
-            </button>
-            <button
-              onClick={() => { setActiveTab('cart-discounts'); fetchCartDiscountRequests(); }}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold transition-all ${
-                activeTab === 'cart-discounts'
-                  ? 'bg-teal-500 text-white'
-                  : isDark ? 'bg-zinc-800 text-zinc-400 hover:bg-zinc-700' : 'bg-white text-slate-600 hover:bg-slate-50 border border-slate-200'
-              }`}
-              data-testid="tab-cart-discounts"
-            >
-              <ShoppingCart className="w-4 h-4" />
-              Скидка на корзину
-              {pendingCartDiscounts > 0 && (
-                <span className="px-1.5 py-0.5 text-xs bg-red-500 text-white rounded-full">{pendingCartDiscounts}</span>
-              )}
-            </button>
-          </div>
-        </div>
-
+    <div className={`min-w-0 ${isDark ? 'bg-zinc-950' : ''}`} data-testid="admin-chats-page">
+      <div className="min-w-0">
+        {activeTab==='discounts' && <div className="mb-3 flex flex-wrap gap-3 items-center">
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={waitingPrices} onChange={e=>{
+            const next=new URLSearchParams(params);
+            if(e.target.checked)next.set('waiting','1');else next.delete('waiting');
+            next.delete('request');next.delete('requestId');setSelectedRequest(null);setParams(next,{replace:true});
+          }}/>Только ожидающие ответа</label>
+          <SaveAdminList href={'/admin/communications?sub=discounts&kind=prices'+(waitingPrices?'&waiting=1':'')} suggestedName={waitingPrices?'Клиенты ждут цену':''}/>
+        </div>}
         {/* Discount Requests Tab */}
         {activeTab === 'discounts' && (
-          <div className="glass-card overflow-hidden flex h-[calc(100vh-240px)] min-h-[500px]" data-testid="discount-requests-panel">
+          <div className="glass-card overflow-hidden flex flex-col md:flex-row h-[calc(100vh-240px)] min-h-[500px]" data-testid="discount-requests-panel">
             {/* Requests List */}
-            <div className={`w-96 flex-shrink-0 border-r ${isDark ? 'border-zinc-800' : 'border-zinc-200'} flex flex-col overflow-y-auto`}>
-              {discountRequests.length === 0 ? (
+            <div className={`w-full md:w-80 max-h-44 md:max-h-none flex-shrink-0 border-b md:border-b-0 md:border-r ${isDark ? 'border-zinc-800' : 'border-zinc-200'} flex flex-col overflow-y-auto`}>
+              {visibleDiscounts.length === 0 ? (
                 <div className="flex-1 flex items-center justify-center">
                   <p className={`text-sm ${isDark ? 'text-zinc-500' : 'text-slate-400'}`}>Нет запросов</p>
                 </div>
               ) : (
-                discountRequests.map(req => (
+                visibleDiscounts.map(req => (
                   <div
                     key={req.id}
-                    onClick={() => { setSelectedRequest(req); setAdminResponse(req.admin_response || ''); setAdminPrice(req.product_id ? (req.individual_price ? String(req.individual_price) : '') : String(req.offered_discount ?? req.requested_discount ?? '')); }}
+                    onClick={() => selectDiscountRequest(req)}
                     className={`p-4 border-b cursor-pointer transition-colors ${
                       selectedRequest?.id === req.id
                         ? isDark ? 'bg-zinc-800' : 'bg-teal-50'
@@ -540,7 +539,7 @@ export default function AdminChatsPage() {
             </div>
 
             {/* Request Detail */}
-            <div className="flex-1 flex flex-col">
+            <div className="min-w-0 min-h-0 flex-1 flex flex-col">
               {selectedRequest ? (
                 <>
                   <div className={`p-5 border-b ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}>
@@ -673,9 +672,9 @@ export default function AdminChatsPage() {
 
         {/* Product Requests Tab */}
         {activeTab === 'products' && (
-          <div className="glass-card overflow-hidden flex h-[calc(100vh-240px)] min-h-[500px]" data-testid="product-requests-panel">
+          <div className="glass-card overflow-hidden flex flex-col md:flex-row h-[calc(100vh-240px)] min-h-[500px]" data-testid="product-requests-panel">
             {/* Requests List */}
-            <div className={`w-96 flex-shrink-0 border-r ${isDark ? 'border-zinc-800' : 'border-zinc-200'} flex flex-col overflow-y-auto`}>
+            <div className={`w-full md:w-80 max-h-44 md:max-h-none flex-shrink-0 border-b md:border-b-0 md:border-r ${isDark ? 'border-zinc-800' : 'border-zinc-200'} flex flex-col overflow-y-auto`}>
               {productRequests.length === 0 ? (
                 <div className="flex-1 flex items-center justify-center">
                   <p className={`text-sm ${isDark ? 'text-zinc-500' : 'text-slate-400'}`}>Нет запросов</p>
@@ -684,7 +683,7 @@ export default function AdminChatsPage() {
                 productRequests.map(req => (
                   <div
                     key={req.id}
-                    onClick={() => { setSelectedProductReq(req); setProductReqResponse(req.admin_response || ''); setOfferPrice(req.offer_price != null ? String(req.offer_price) : ''); setOfferQty(req.offer_quantity != null ? String(req.offer_quantity) : ''); setOfferDelivery(req.offer_delivery_days != null ? String(req.offer_delivery_days) : ''); }}
+                    onClick={() => selectProductRequest(req)}
                     className={`p-4 border-b cursor-pointer transition-colors ${
                       selectedProductReq?.id === req.id
                         ? isDark ? 'bg-zinc-800' : 'bg-blue-50'
@@ -724,7 +723,7 @@ export default function AdminChatsPage() {
             </div>
 
             {/* Request Detail */}
-            <div className="flex-1 flex flex-col">
+            <div className="min-w-0 min-h-0 flex-1 flex flex-col">
               {selectedProductReq ? (
                 <>
                   <div className={`p-5 border-b ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}>
@@ -890,68 +889,11 @@ export default function AdminChatsPage() {
           </div>
         )}
 
-        {/* Cart Discount Requests Tab */}
-        {activeTab === 'cart-discounts' && (
-          <div className="glass-card overflow-hidden p-4 md:p-6 min-h-[500px]" data-testid="cart-discounts-panel">
-            {cartDiscountRequests.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-20 text-center">
-                <ShoppingCart className={`w-12 h-12 mb-3 ${isDark ? 'text-zinc-700' : 'text-slate-300'}`} />
-                <p className={`text-sm ${isDark ? 'text-zinc-500' : 'text-slate-400'}`}>Запросов скидки на корзину пока нет</p>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {cartDiscountRequests.map(req => {
-                  const st = req.status;
-                  const badge = st === 'pending' ? { t: 'На рассмотрении', c: 'bg-amber-100 text-amber-700' }
-                    : st === 'approved' ? { t: `Одобрено ${req.admin_percent}%`, c: 'bg-emerald-100 text-emerald-700' }
-                    : st === 'used' ? { t: `Использовано ${req.admin_percent}%`, c: 'bg-slate-100 text-slate-500' }
-                    : st === 'rejected' ? { t: 'Отклонено', c: 'bg-rose-100 text-rose-700' }
-                    : st === 'superseded' ? { t: 'Заменено', c: 'bg-slate-100 text-slate-400' }
-                    : { t: 'Отменено клиентом', c: 'bg-slate-100 text-slate-400' };
-                  return (
-                    <div key={req.id} className={`rounded-xl border p-4 ${isDark ? 'bg-zinc-800/40 border-zinc-700' : 'bg-white border-slate-200'}`} data-testid={`cart-discount-req-${req.id}`}>
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className={`text-sm font-semibold ${isDark ? 'text-zinc-100' : 'text-slate-800'}`}>{req.user_name || req.user_email}</p>
-                          <p className={`text-xs ${isDark ? 'text-zinc-400' : 'text-slate-500'}`}>{req.user_email}</p>
-                          <p className={`text-sm mt-1 ${isDark ? 'text-zinc-300' : 'text-slate-700'}`}>Желаемая скидка: <b className="text-teal-600">{req.requested_percent}%</b></p>
-                          {req.message && <p className={`text-xs mt-1 italic ${isDark ? 'text-zinc-400' : 'text-slate-500'}`}>«{req.message}»</p>}
-                        </div>
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${badge.c}`}>{badge.t}</span>
-                      </div>
-                      {st === 'pending' && (
-                        <div className="flex flex-wrap items-end gap-2 mt-3">
-                          <div>
-                            <label className={`text-[11px] font-semibold ${isDark ? 'text-zinc-500' : 'text-slate-400'}`}>Ваш процент, %</label>
-                            <input
-                              type="number" min="1" max="90"
-                              value={cartApproveInputs[req.id] ?? req.requested_percent}
-                              onChange={(e) => setCartApproveInputs(prev => ({ ...prev, [req.id]: e.target.value }))}
-                              className={`w-24 h-9 px-2 rounded-md border text-sm block mt-1 ${isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-100' : 'border-slate-200'}`}
-                              data-testid={`cart-discount-approve-input-${req.id}`}
-                            />
-                          </div>
-                          <Button onClick={() => approveCartDiscount(req.id)} disabled={processing} className="bg-emerald-500 hover:bg-emerald-600 text-white h-9" data-testid={`cart-discount-approve-${req.id}`}>
-                            {processing ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : <Check className="w-4 h-4 mr-1" />}Одобрить
-                          </Button>
-                          <Button onClick={() => rejectCartDiscount(req.id)} disabled={processing} variant="outline" className="border-rose-300 text-rose-600 hover:bg-rose-50 h-9" data-testid={`cart-discount-reject-${req.id}`}>
-                            <XCircle className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
         {/* Chats Tab */}
         {activeTab === 'chats' && (
-        <div className={`glass-card overflow-hidden flex h-[calc(100vh-240px)] min-h-[500px]`}>
+        <div className={`glass-card overflow-hidden flex flex-col md:flex-row h-[calc(100vh-240px)] min-h-[500px]`}>
           {/* Chats List */}
-          <div className={`w-80 flex-shrink-0 border-r ${isDark ? 'border-zinc-800' : 'border-zinc-200'} flex flex-col`}>
+          <div className={`w-full md:w-80 max-h-48 md:max-h-none flex-shrink-0 border-b md:border-b-0 md:border-r ${isDark ? 'border-zinc-800' : 'border-zinc-200'} flex flex-col`}>
             {/* Search */}
             <div className="p-4">
               <div className="relative">
@@ -995,7 +937,7 @@ export default function AdminChatsPage() {
                             {chat.user_name || 'Без имени'}
                           </span>
                           {chat.labels?.map(l => {
-                            const labelDef = LABELS.find(lb => lb.value === l);
+                            const labelDef = LABELS.find(lb => lb.value === l) || { label: l, color: 'bg-slate-600' };
                             return labelDef ? (
                               <span key={l} className={`w-2 h-2 rounded-full flex-shrink-0 ${labelDef.color}`} title={labelDef.label} />
                             ) : null;
@@ -1018,7 +960,7 @@ export default function AdminChatsPage() {
           </div>
 
           {/* Messages Area */}
-          <div className="flex-1 flex flex-col">
+          <div className="min-w-0 min-h-0 flex-1 flex flex-col">
             {selectedChat ? (
               <>
                 {/* Chat Header */}
@@ -1036,7 +978,7 @@ export default function AdminChatsPage() {
                           <Pin className={`w-3 h-3 ${isDark ? 'text-orange-400' : 'text-teal-500'}`} />
                         )}
                         {selectedChat.labels?.map(l => {
-                          const labelDef = LABELS.find(lb => lb.value === l);
+                          const labelDef = LABELS.find(lb => lb.value === l) || { label: l, color: 'bg-slate-600' };
                           return labelDef ? (
                             <span key={l} className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full text-white ${labelDef.color}`}>
                               {labelDef.label}
@@ -1051,7 +993,7 @@ export default function AdminChatsPage() {
                   </div>
                   {/* Action Buttons */}
                   <div className="flex items-center gap-1">
-                    <Button
+                    <><Button
                       variant="ghost"
                       size="sm"
                       onClick={() => togglePin(selectedChat.id)}
@@ -1061,18 +1003,24 @@ export default function AdminChatsPage() {
                     >
                       <Pin className="w-4 h-4" />
                     </Button>
+                    <Button variant="ghost" size="sm" aria-label="Скопировать ID чата" title="Скопировать ID чата" onClick={async () => {
+                      try { await navigator.clipboard.writeText(selectedChat.id); toast.success('ID чата скопирован'); }
+                      catch { window.prompt('ID чата', selectedChat.id); }
+                    }}><Copy size={15} /></Button>
                     {/* Label dropdown */}
                     <div className="relative group">
                       <Button
                         variant="ghost"
                         size="sm"
                         className={isDark ? 'text-zinc-400 hover:text-zinc-200' : 'text-slate-400 hover:text-slate-600'}
+                        type="button" aria-label="Метки чата" aria-expanded={labelMenu}
+                        onClick={() => setLabelMenu(!labelMenu)}
                         data-testid="chat-label-btn"
                       >
                         <Tag className="w-4 h-4" />
                       </Button>
-                      <div className={`absolute right-0 top-full mt-1 w-36 rounded-lg shadow-xl border z-50 hidden group-hover:block ${isDark ? 'bg-zinc-800 border-zinc-700' : 'bg-white border-zinc-200'}`}>
-                        {LABELS.map(l => (
+                      <div className={`absolute right-0 top-full mt-1 w-36 rounded-lg shadow-xl border z-50 ${labelMenu ? 'block' : 'hidden'} ${isDark ? 'bg-zinc-800 border-zinc-700' : 'bg-white border-zinc-200'}`}>
+                        {[...LABELS, ...(selectedChat.labels || []).filter(label => label && !LABELS.some(l => l.value === label)).map(label => ({ value: label, label, color: 'bg-slate-600' }))].map(l => (
                           <button
                             key={l.value}
                             onClick={() => updateLabel(selectedChat.id, l.value)}
@@ -1084,6 +1032,10 @@ export default function AdminChatsPage() {
                             {selectedChat.labels?.includes(l.value) && <Check className="w-3 h-3 ml-auto" />}
                           </button>
                         ))}
+                        <button className="w-full px-3 py-2 text-left text-sm" onClick={() => {
+                          const label = window.prompt('Название метки')?.trim();
+                          if (label && !selectedChat.labels?.includes(label)) updateLabel(selectedChat.id, label);
+                        }}>Своя метка…</button>
                       </div>
                     </div>
                     <Button
@@ -1094,7 +1046,7 @@ export default function AdminChatsPage() {
                       data-testid="chat-delete-btn"
                     >
                       <Trash2 className="w-4 h-4" />
-                    </Button>
+                    </Button></>
                   </div>
                 </div>
 
@@ -1102,6 +1054,7 @@ export default function AdminChatsPage() {
                 <div className="flex-1 overflow-y-auto p-4 space-y-4">
                   {messages.map((msg, index) => {
                     const isAdmin = msg.sender_type === 'admin';
+                    const url = mediaUrl(msg.file_url || msg.text);
                     const showDate = index === 0 || 
                       formatDate(messages[index - 1].created_at) !== formatDate(msg.created_at);
                     
@@ -1124,32 +1077,23 @@ export default function AdminChatsPage() {
                               ? isDark ? 'bg-orange-500/20 text-orange-100' : 'bg-teal-500/20 text-green-900'
                               : isDark ? 'bg-zinc-800 text-zinc-200' : 'bg-white text-slate-700'
                           } rounded-2xl px-4 py-2 shadow-sm`}>
-                            {msg.message_type === 'image' ? (
-                              <img 
-                                src={msg.file_url || msg.text} 
-                                alt="" 
-                                className="max-w-full rounded-lg cursor-pointer hover:opacity-90 transition-opacity"
-                                onClick={() => setLightboxImage(msg.file_url || msg.text)}
-                              />
-                            ) : msg.message_type === 'video' ? (
-                              <div 
-                                className="relative cursor-pointer group"
-                                onClick={() => setLightboxVideo(msg.file_url || msg.text)}
-                              >
-                                <video src={msg.file_url || msg.text} className="max-w-full rounded-lg" />
-                                <div className="absolute inset-0 flex items-center justify-center bg-black/30 rounded-lg group-hover:bg-black/40 transition-colors">
-                                  <Play className="w-12 h-12 text-white" />
-                                </div>
-                              </div>
-                            ) : (
-                              <p className="whitespace-pre-wrap">{msg.text}</p>
-                            )}
+                            {msg.staff_label && <small className="mb-1 block font-semibold text-teal-800">{msg.staff_label}</small>}
+                            {url && msg.message_type === 'image' && <button type="button" onClick={() => setLightboxImage(url)}><img src={url} alt={msg.filename || 'Изображение'} className="max-w-full rounded-lg"/></button>}
+                            {url && msg.message_type === 'video' && <button type="button" className="flex items-center gap-2 underline" onClick={() => setLightboxVideo(url)}><Play size={16}/>Открыть видео</button>}
+                            {url && msg.message_type === 'file' && <a href={url} className="flex items-center gap-2 underline" target="_blank" rel="noreferrer"><Download size={16}/>{msg.filename || 'Открыть файл'}</a>}
+                            {msg.finder && <FinderPhotos message={msg}/>}
+                            {msg.text && <p className="whitespace-pre-wrap break-words">{msg.text.split(/(https?:\/\/[^\s]+)/g).map((part, i) =>
+                              /^https?:\/\//i.test(part) ? <a key={i} href={part} target="_blank" rel="noreferrer" className="underline">{part}</a> : part
+                            )}</p>}
                             <div className={`flex items-center gap-1 justify-end mt-1`}>
                               <span className={`text-xs ${
                                 isAdmin 
                                   ? isDark ? 'text-orange-300/60' : 'text-teal-600/60'
                                   : isDark ? 'text-zinc-500' : 'text-slate-400'
                               }`}>{formatTime(msg.created_at)}</span>
+                              {msg.edited && <span className="text-xs">ред.</span>}
+                              {isAdmin && <button type="button" aria-label="Редактировать сообщение" onClick={() => updateMessage(msg)}><Pencil size={13}/></button>}
+                              <button type="button" aria-label="Удалить сообщение" onClick={() => updateMessage(msg, true)}><Trash2 size={13}/></button>
                               {isAdmin && (
                                 msg.read 
                                   ? <CheckCheck className="w-3 h-3 text-blue-500" />
@@ -1166,12 +1110,13 @@ export default function AdminChatsPage() {
 
                 {/* Input */}
                 <form onSubmit={sendMessage} className={`p-4 border-t ${isDark ? 'border-zinc-800' : 'border-zinc-200'}`}>
+                  {attachment && <div className="mb-2 flex items-center gap-2 text-sm">Вложение: {attachment.file.name} <button type="button" disabled={sending} aria-label="Убрать вложение" onClick={() => setAttachment(null)}><X size={14}/></button></div>}
                   <div className="flex items-center gap-2">
                     <input
                       type="file"
                       ref={fileInputRef}
-                      onChange={handleFileUpload}
-                      accept="image/*,video/*"
+                      onChange={selectAttachment}
+                      accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z"
                       className="hidden"
                     />
                     <Button
@@ -1180,6 +1125,7 @@ export default function AdminChatsPage() {
                       size="sm"
                       onClick={() => fileInputRef.current?.click()}
                       disabled={sending}
+                      title="Прикрепить файл"
                       className={isDark ? 'text-zinc-400 hover:text-zinc-200' : 'text-slate-500 hover:text-slate-700'}
                     >
                       <Paperclip className="w-5 h-5" />
@@ -1206,7 +1152,7 @@ export default function AdminChatsPage() {
                     />
                     <Button
                       type="submit"
-                      disabled={!newMessage.trim() || sending}
+                      disabled={(!newMessage.trim() && !attachment) || sending}
                       className={`${isDark ? 'bg-orange-500 hover:bg-orange-600' : 'bg-green-500 hover:bg-green-600'} text-white`}
                     >
                       <Send className="w-5 h-5" />

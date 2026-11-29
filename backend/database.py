@@ -15,7 +15,8 @@ load_dotenv(ROOT_DIR / '.env')
 # MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+from purchase_transaction import PurchaseDatabase
+db = PurchaseDatabase(client[os.environ['DB_NAME']])
 
 # JWT settings
 JWT_SECRET = os.environ.get('JWT_SECRET')
@@ -52,13 +53,15 @@ def hash_password(password: str) -> str:
 def verify_password(password: str, hashed: str) -> bool:
     return bcrypt.checkpw(password.encode(), hashed.encode())
 
-def create_token(user_id: str, auth_version: int = 0) -> str:
+def create_token(user_id: str, auth_version: int = 0, *, partner_epoch: Optional[int] = None) -> str:
     from datetime import datetime, timezone
     payload = {
         "user_id": user_id,
         "auth_version": auth_version,
         "exp": datetime.now(timezone.utc).timestamp() + TOKEN_TTL
     }
+    if partner_epoch is not None:
+        payload["partner_epoch"] = partner_epoch
     return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
 
 DEFAULT_STATUS_CONDITIONS = {
@@ -135,6 +138,15 @@ async def get_current_user(request: Request, credentials: Optional[HTTPAuthoriza
         # older token (e.g. stolen/leaked) stops being accepted immediately (SEC-04).
         if payload.get("auth_version", 0) != user.get("auth_version", 0):
             raise HTTPException(status_code=401, detail="Invalid token")
+        if "partner_epoch" in payload:
+            member = await db.partner_members.find_one(
+                {"_id": user_id, "partner_enabled": True}, {"access_epoch": 1}
+            )
+            if user.get("role", "user") != "user" or not member or member.get("access_epoch", 0) != payload["partner_epoch"]:
+                raise HTTPException(status_code=401, detail="Сеанс завершён")
+            if not (request.url.path.startswith("/api/partner/") or request.url.path.rstrip("/") == "/api/auth/me"):
+                raise HTTPException(status_code=403, detail="Требуется обычный вход в аккаунт")
+            user["partner_mode"] = True
         # Set defaults for new fields
         if user.get("role", "user") == "user":
             eff = effective_conditions(user, await get_status_conditions())
@@ -149,3 +161,9 @@ async def get_current_user(request: Request, credentials: Optional[HTTPAuthoriza
         raise HTTPException(status_code=401, detail="Token expired")
     except jwt.InvalidTokenError:
         raise HTTPException(status_code=401, detail="Invalid token")
+
+
+async def optional_store_user(request: Request):
+    if not request_token(request):
+        return None
+    return await get_current_user(request, None)

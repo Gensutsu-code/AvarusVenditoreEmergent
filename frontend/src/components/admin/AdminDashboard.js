@@ -3,12 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useLive } from '../../lib/live';
 import { motion } from 'framer-motion';
-import { TrendingUp, ShoppingBag, Clock, PackageX, AlertTriangle, CreditCard, Wallet, ArrowRight, BarChart3 } from 'lucide-react';
+import { TrendingUp, ShoppingBag, Clock, PackageX, BarChart3 } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const fmt = (p) => new Intl.NumberFormat('ru-RU').format(Math.round(p || 0));
 
-const PM_LABEL = { card: 'Карта', crypto: 'Крипта', mixed: 'Смешанная', cash: 'Наличные' };
 
 const Skeleton = ({ className = '' }) => (
   <div className={`animate-pulse bg-slate-200/70 rounded-lg ${className}`} />
@@ -30,7 +29,7 @@ const KPI = ({ icon: Icon, label, value, accent, onClick, testid }) => (
   </motion.button>
 );
 
-export default function AdminDashboard({ onNavigate }) {
+export default function AdminDashboard() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
@@ -70,6 +69,7 @@ export default function AdminDashboard({ onNavigate }) {
     return <div className="text-center py-16 text-slate-400" data-testid="dashboard-error">Не удалось загрузить данные дашборда</div>;
   }
 
+
   const maxRev = Math.max(1, ...data.revenue_by_day.map((d) => d.revenue));
 
   const accents = {
@@ -85,8 +85,8 @@ export default function AdminDashboard({ onNavigate }) {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <KPI icon={TrendingUp} label="Выручка сегодня" value={`${fmt(data.today.revenue)} ₽`} accent={accents.teal} testid="kpi-today-revenue" />
         <KPI icon={ShoppingBag} label="Всего заказов" value={fmt(data.totals.orders_total)} accent={accents.emerald} onClick={() => navigate('/admin/orders')} testid="kpi-total-orders" />
-        <KPI icon={Clock} label="Ожидают оплаты" value={fmt(data.totals.awaiting_payment)} accent={accents.amber} onClick={() => navigate('/admin/orders')} testid="kpi-awaiting-payment" />
-        <KPI icon={PackageX} label="В обработке" value={fmt(data.totals.pending_processing)} accent={accents.indigo} onClick={() => navigate('/admin/orders')} testid="kpi-pending" />
+        <KPI icon={Clock} label="Ожидают оплаты" value={fmt(data.totals.awaiting_payment)} accent={accents.amber} onClick={() => navigate('/admin/orders?sub=payments')} testid="kpi-awaiting-payment" />
+        <KPI icon={PackageX} label="В обработке" value={fmt(data.totals.pending_processing)} accent={accents.indigo} onClick={() => navigate('/admin/orders?sub=orders&status=processing')} testid="kpi-pending" />
       </div>
 
       {/* Revenue chart */}
@@ -96,6 +96,7 @@ export default function AdminDashboard({ onNavigate }) {
           <span className="text-sm text-slate-500">За 30 дней: <b className="text-slate-800">{fmt(data.totals.revenue_30d)} ₽</b></span>
         </div>
         <div className="flex items-end gap-1.5 h-40">
+          {!data.revenue_by_day.length && <p className="m-auto text-sm text-slate-500">Нет продаж за период</p>}
           {data.revenue_by_day.map((d, i) => {
             const h = (d.revenue / maxRev) * 100;
             return (
@@ -116,7 +117,6 @@ export default function AdminDashboard({ onNavigate }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Top products */}
         <div className="p-6 rounded-2xl border border-slate-200 bg-white shadow-sm" data-testid="dashboard-top-products">
           <h3 className="font-bold text-slate-800 mb-4 flex items-center gap-2"><TrendingUp className="w-4 h-4 text-emerald-500" />Топ товары (30 дней)</h3>
@@ -141,52 +141,6 @@ export default function AdminDashboard({ onNavigate }) {
           )}
         </div>
 
-        {/* Low stock */}
-        <div className="p-6 rounded-2xl border border-slate-200 bg-white shadow-sm" data-testid="dashboard-low-stock">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-bold text-slate-800 flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-rose-500" />Низкие остатки (≤{data.low_stock_threshold})</h3>
-            {onNavigate && <button onClick={() => onNavigate('warehouse')} className="text-xs font-semibold text-teal-600 hover:text-teal-700 flex items-center gap-1">Склад <ArrowRight className="w-3 h-3" /></button>}
-          </div>
-          {data.low_stock.length === 0 ? (
-            <p className="text-sm text-slate-400 py-6 text-center">Все товары в достатке 👍</p>
-          ) : (
-            <div className="space-y-2">
-              {data.low_stock.map((p, i) => (
-                <div key={i} className="flex items-center gap-3 p-2.5 rounded-xl bg-slate-50 border border-slate-100">
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-slate-700 truncate">{p.name}</p>
-                    <p className="text-[11px] font-mono text-slate-400">{p.article}</p>
-                  </div>
-                  <span className={`text-xs font-bold px-2.5 py-1 rounded-lg flex-shrink-0 ${p.stock <= 0 ? 'bg-rose-100 text-rose-600' : 'bg-amber-100 text-amber-600'}`}>{p.stock} шт</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Awaiting payment orders */}
-      <div className="p-6 rounded-2xl border border-slate-200 bg-white shadow-sm" data-testid="dashboard-awaiting-payment">
-        <h3 className="font-bold text-slate-800 mb-4 flex items-center gap-2"><Clock className="w-4 h-4 text-amber-500" />Заказы в ожидании оплаты</h3>
-        {data.awaiting_payment_orders.length === 0 ? (
-          <p className="text-sm text-slate-400 py-6 text-center">Нет заказов, ожидающих оплаты</p>
-        ) : (
-          <div className="space-y-2">
-            {data.awaiting_payment_orders.map((o) => (
-              <div key={o.id} onClick={() => navigate('/admin/orders')} className="flex items-center gap-3 p-3 rounded-xl bg-amber-50/50 border border-amber-100 cursor-pointer hover:bg-amber-50 transition-colors" data-testid={`awaiting-order-${o.id}`}>
-                <div className="w-9 h-9 rounded-lg bg-white flex items-center justify-center flex-shrink-0">
-                  {o.payment_method === 'crypto' ? <Wallet className="w-4 h-4 text-amber-500" /> : <CreditCard className="w-4 h-4 text-amber-500" />}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium text-slate-700 truncate">#{o.id.slice(0, 8)} · {o.full_name || '—'}</p>
-                  <p className="text-[11px] text-slate-400">{PM_LABEL[o.payment_method] || o.payment_method} · {String(o.created_at).slice(0, 10)}{o.card_receipt_url ? ' · чек загружен' : ''}</p>
-                </div>
-                <span className="text-sm font-bold text-slate-800 flex-shrink-0">{fmt(o.total)} ₽</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
     </motion.div>
   );
 }

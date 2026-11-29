@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
-import { X, Eye, Search, MousePointerClick, Clock, Activity, BarChart3, Globe, Monitor, Smartphone, Wifi, MapPin, Shield } from 'lucide-react';
+import { X, Eye, Search, MousePointerClick, ShoppingBag, Clock, Activity, BarChart3, Globe, Monitor, Smartphone, Wifi, MapPin, Shield } from 'lucide-react';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -114,23 +114,57 @@ const SessionCard = ({ session }) => {
   );
 };
 
+function PurchaseHistory({ details }) {
+  if (!details?.statistics) return <p className="text-sm text-slate-500">Нет данных о покупках</p>;
+  const stats = details.statistics;
+  const money = n => Number(n || 0).toLocaleString('ru-RU') + ' ₽';
+  const date = d => d ? new Date(d).toLocaleDateString('ru-RU') : '—';
+  const labels = {pending:'Ожидает', processing:'В обработке', partially_fulfilled:'Частично выполнен', completed:'Выполнен', cancelled:'Отменён'};
+  const metrics = [
+    ['Заказов', stats.total_orders], ['Товаров', stats.total_items], ['Сумма заказов', money(stats.total_spent)],
+    ['Сумма выполненных заказов', money(stats.delivered_total)], ['Средний чек', money(stats.avg_order_value)],
+    ['Первый заказ', date(stats.first_order_date)], ['Последний заказ', date(stats.last_order_date)],
+  ];
+  return <section className="space-y-5 text-sm" data-testid="user-purchase-history">
+    <dl className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      {metrics.map(([label,value]) => <div className="rounded-lg bg-slate-50 p-3" key={label}><dt className="text-slate-500">{label}</dt><dd className="font-semibold">{value}</dd></div>)}
+    </dl>
+    <h3 className="font-semibold">Заказы по статусам</h3>
+    <ul>{Object.entries(stats.orders_by_status || {}).map(([key,n]) => <li key={key}>{labels[key] || key} · {n}</li>)}</ul>
+    <h3 className="font-semibold">Часто покупаемые товары</h3>
+    <ul className="divide-y">{(stats.favorite_products || []).map((item,index) => <li className="flex flex-wrap justify-between gap-x-3 py-2" key={item.product_id || index}><span>{item.name} · {item.article}</span><span>{item.count} шт. · {money(item.total_spent)}</span></li>)}</ul>
+    <h3 className="font-semibold">Последние заказы</h3>
+    <ul>{(details.recent_orders || []).map(order => <li className="flex flex-wrap justify-between gap-3 py-1" key={order.id}><span>#{order.id} · {date(order.created_at)}</span><span>{labels[order.status] || order.status} · {money(order.total)}</span></li>)}</ul>
+  </section>;
+}
+
 export default function UserAnalyticsModal({ userId, userName, open, onClose }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState('sessions');
+  const [tab, setTab] = useState('purchases');
+  const [details, setDetails] = useState(null);
 
   useEffect(() => {
     if (!open || !userId) return;
+    let current = true;
     setLoading(true);
-    axios.get(`${API}/admin/users/${userId}/analytics`)
-      .then(res => setData(res.data))
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
+    setTab('purchases');
+    Promise.allSettled([
+      axios.get(`${API}/admin/users/${userId}/analytics`),
+      axios.get(`${API}/admin/users/${userId}/details`),
+    ]).then(([activity, purchases]) => {
+      if (!current) return;
+      setData(activity.value?.data?.summary ? activity.value.data : null);
+      setDetails(purchases.value?.data?.statistics ? purchases.value.data : null);
+      setLoading(false);
+    });
+    return () => { current = false; };
   }, [open, userId]);
 
   if (!open) return null;
 
   const tabs = [
+    { id: 'purchases', label: 'Покупки', icon: ShoppingBag },
     { id: 'sessions', label: 'Устройства', icon: Shield },
     { id: 'pages', label: 'Страницы', icon: Eye },
     { id: 'searches', label: 'Поиск', icon: Search },
@@ -170,11 +204,11 @@ export default function UserAnalyticsModal({ userId, userName, open, onClose }) 
             <div className="flex-1 flex items-center justify-center p-12">
               <div className="w-8 h-8 border-3 border-teal-500 border-t-transparent rounded-full animate-spin" />
             </div>
-          ) : !data ? (
+          ) : !data && !details ? (
             <div className="flex-1 flex items-center justify-center p-12 text-slate-400">Нет данных</div>
           ) : (
             <>
-              <div className="grid grid-cols-5 gap-2 p-4 bg-slate-50 border-b border-slate-200 flex-shrink-0">
+              {data && <div className="grid grid-cols-5 gap-2 p-4 bg-slate-50 border-b border-slate-200 flex-shrink-0">
                 <div className="bg-white rounded-xl p-2.5 border border-slate-100 text-center">
                   <p className="text-lg font-bold text-blue-600">{data.sessions?.length || 0}</p>
                   <p className="text-xs text-slate-400">Сессий</p>
@@ -195,10 +229,10 @@ export default function UserAnalyticsModal({ userId, userName, open, onClose }) 
                   <p className="text-lg font-bold text-orange-600">{data.summary.total_clicks}</p>
                   <p className="text-xs text-slate-400">Кликов</p>
                 </div>
-              </div>
+              </div>}
 
               <div className="flex gap-1 px-4 pt-3 flex-shrink-0 overflow-x-auto">
-                {tabs.map(t => (
+                {tabs.filter(t => t.id === 'purchases' || data).map(t => (
                   <button key={t.id} onClick={() => setTab(t.id)}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm whitespace-nowrap transition ${tab === t.id ? 'bg-slate-800 text-white' : 'text-slate-500 hover:bg-slate-100'}`}>
                     <t.icon className="w-3.5 h-3.5" /> {t.label}
@@ -207,6 +241,7 @@ export default function UserAnalyticsModal({ userId, userName, open, onClose }) 
               </div>
 
               <div className="flex-1 overflow-y-auto p-4">
+                {tab === 'purchases' && <PurchaseHistory details={details} />}
                 {tab === 'sessions' && (
                   <div className="space-y-3">
                     {(!data.sessions || data.sessions.length === 0) ? (

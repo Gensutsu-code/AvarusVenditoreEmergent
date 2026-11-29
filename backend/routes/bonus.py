@@ -228,8 +228,10 @@ async def spend_bonus_points(user_id: str, amount: int) -> bool:
     if amount <= 0:
         return True
     programs = await get_all_bonus_programs()
-    balances = []
-    total = 0
+    purse = await db.bonus_progress.find_one({"user_id":user_id,"program_id":"partner_rewards"}) or {}
+    points = max(0, int(purse.get("current_amount") or 0))
+    balances = [["partner_rewards",points]] if points else []
+    total = points
     for p in programs:
         if not p.get("enabled"):
             continue
@@ -257,7 +259,8 @@ async def spend_bonus_points(user_id: str, amount: int) -> bool:
 async def get_total_bonus_points(user_id: str) -> int:
     """Total bonus points across all enabled programs for a user."""
     programs = await get_all_bonus_programs()
-    total = 0
+    purse = await db.bonus_progress.find_one({"user_id":user_id,"program_id":"partner_rewards"}) or {}
+    total = purse.get("current_amount") or 0
     for p in programs:
         if not p.get("enabled"):
             continue
@@ -269,7 +272,8 @@ async def get_total_bonus_points(user_id: str) -> int:
 @router.get("/bonus/my-points")
 async def my_total_points(user=Depends(get_current_user)):
     """Total bonus points across enabled programs (used for delivery-with-points option)."""
-    if user.get("reward_system") != "points":
+    member = await db.partner_members.find_one({"_id":user["id"],"partner_enabled":True},{"reward_system":1})
+    if (member.get("reward_system") if member else user.get("reward_system")) != "points":
         return {"total_points": 0}
     return {"total_points": await get_total_bonus_points(user["id"])}
 

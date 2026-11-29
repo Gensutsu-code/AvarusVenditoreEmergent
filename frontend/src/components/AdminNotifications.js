@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Bell, ShoppingCart, CreditCard, Package, XCircle, MessageCircle, Wallet, ChevronRight } from 'lucide-react';
 import { playNotificationSound, showPushNotification, requestNotificationPermission } from '../utils/notifications';
+import { adminNotificationDestination } from '../lib/adminNotificationDestination';
 import { toast } from 'sonner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -107,6 +108,7 @@ export const AdminNotifications = () => {
   return (
     <div className="relative" ref={ref} data-testid="admin-notifications">
       <button
+        aria-label="Уведомления администратора"
         onClick={() => setOpen(!open)}
         className="relative p-2 rounded-md hover:bg-zinc-100 transition-colors"
         data-testid="admin-notifications-bell"
@@ -149,7 +151,7 @@ export const AdminNotifications = () => {
                 return (
                   <button
                     key={n.id}
-                    onClick={(e) => { if (!n.read) handleMarkRead(n.id, e); setOpen(false); if (n.link) navigate(n.link); }}
+                    onClick={(e) => { if (!n.read) handleMarkRead(n.id, e); setOpen(false); const to = adminNotificationDestination(n); if (to) navigate(to); }}
                     className={`w-full flex items-start gap-3 px-3 py-2.5 hover:bg-zinc-50 transition-colors text-left ${!n.read ? 'bg-blue-50/40' : ''}`}
                     data-testid={`notification-item-${n.id}`}
                   >
@@ -168,7 +170,7 @@ export const AdminNotifications = () => {
           )}
           <div className="p-2 border-t border-zinc-100">
             <button
-              onClick={() => { setOpen(false); navigate('/admin/notifications'); }}
+              onClick={() => { setOpen(false); navigate('/admin/communications?sub=notifications'); }}
               className="w-full flex items-center justify-center gap-1 text-sm text-teal-600 hover:text-teal-700 font-medium py-1.5 rounded-lg hover:bg-teal-50 transition"
               data-testid="view-all-notifications"
             >

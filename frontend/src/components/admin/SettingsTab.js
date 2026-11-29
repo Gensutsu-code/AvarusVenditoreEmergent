@@ -727,3 +727,5 @@ export const SettingsTab = ({
 };
 
 export default SettingsTab;
+
+export { DeliveryTab, ImportTab, NotificationsTab as SiteNotificationsTab, MaintenanceTab, FooterTab };

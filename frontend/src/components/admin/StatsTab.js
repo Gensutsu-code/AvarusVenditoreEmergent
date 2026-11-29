@@ -18,8 +18,7 @@ export default function StatsTab({ statsPeriod, setStatsPeriod, extendedStats })
         {/* Header with period selector */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-xl font-bold text-zinc-900">Аналитика и статистика</h2>
-            <p className="text-sm text-zinc-500">Комплексный обзор бизнес-показателей</p>
+            <h2 className="text-xl font-bold text-zinc-900">Отчёт за период</h2>
           </div>
           <select
             value={statsPeriod}
@@ -347,7 +346,7 @@ export default function StatsTab({ statsPeriod, setStatsPeriod, extendedStats })
         {!extendedStats && (
           <div className="text-center py-12 text-zinc-400">
             <BarChart3 className="w-12 h-12 mx-auto mb-3 opacity-50" />
-            <p>Загрузка статистики...</p>
+            <p>{extendedStats === false ? 'Данные за выбранный период недоступны' : 'Загрузка статистики…'}</p>
           </div>
         )}
       </div>

@@ -39,3 +39,11 @@ The owner sets this password himself. Tests that need this very account (its bou
 - Login is limited: 10 wrong passwords per e-mail+IP in 15 minutes -> HTTP 429. Never brute-force real accounts in tests; use a non-existing e-mail to test the limit.
 - Admin password is only in the environment (`ADMIN_PASSWORD`), never in files. For browser tests without the password: sign a JWT `{user_id: <admin id>, exp}` with `JWT_SECRET` (HS256) and set it as cookie `access_token` (see backend/tests/conftest.py for the same trick).
 - Balance top-up never credits by itself: an admin must confirm the request in admin -> payments -> «Предоплата».
+
+## v22 Preview (test DB truckparts_v22_preview, Nov 2026)
+- Preview backend uses DB_NAME=truckparts_v22_preview (clone of truckparts) and OUTBOUND_SANDBOX=true (Telegram/Resend blocked). Revert both before publishing.
+- Partner 1: login `part-test.client@avarus.ru` / `TestClient_Pw_9x` -> /partner ; same email without prefix -> normal shop.
+- Partner 2 (isolation): `part-0x0errorr@gmail.com` / `admin123`
+- Client without club: user@demo.com / demo123
+- Manager: test.manager@avarus.ru / Tm-O56Zj6qYd0X3
+- Admin: admin@avarus.ru / env ADMIN_PASSWORD (or signed JWT cookie access_token)

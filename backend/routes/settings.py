@@ -310,7 +310,7 @@ async def get_promo_banner():
     settings = await db.settings.find_one({"key": "promo_banner"})
     if settings:
         return settings.get("value", {"enabled": False, "text": ""})
-    return {"enabled": False, "text": ""}
+    return PromoBannerUpdate(enabled=False, text="").model_dump()
 
 
 @router.put("/admin/promo-banner")

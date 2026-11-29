@@ -1,5 +1,10 @@
 """Cart, Orders, and Favorites routes"""
 import contextvars
+import hashlib
+import json
+from checkout_lines import base_unit, private_lines, finalize_lines, safe_line
+from partner_service import get_member, require, rub, kopecks, save_snapshot
+from purchase_transaction import run_purchase, after_purchase
 from fastapi import APIRouter, HTTPException, Depends
 from typing import List, Optional
 from pydantic import BaseModel
@@ -161,14 +166,14 @@ async def _build_cart(user):
     ).to_list(len(product_ids))
     ind_prices_map = {ip["product_id"]: ip["price"] for ip in ind_prices}
     from routes.features import is_on as _feature_on
-    if not _feature_on("price_requests"):
+    if not _feature_on("price_requests", user):
         ind_prices_map = {}
     
     # Active approved (unused) cart-wide discount for this user
     active_cd = await db.cart_discount_requests.find_one(
         {"user_id": user["id"], "status": "approved"}, {"_id": 0}
     )
-    if not _feature_on("cart_discounts"):
+    if not _feature_on("cart_discounts", user):
         active_cd = None
     cart_discount_pct = float(active_cd.get("admin_percent") or 0) if active_cd else 0.0
 
@@ -219,6 +224,9 @@ async def _build_cart(user):
         ind_delivery = float(user.get("delivery_cost")) if user.get("delivery_cost") not in (None, "") else None
     except (TypeError, ValueError):
         ind_delivery = None
+    if (await db.partner_members.find_one({"_id": user["id"], "partner_enabled": True}, {"_id":1})):
+        priced = await _compute_order_pricing(CartPreviewIn(), user, cart)
+        return {"items": priced["items"], "final_prices": True, "delivery_cost": ind_delivery}
     return {"items": items_with_details, "cart_discount": active_cd, "delivery_cost": ind_delivery}
 
 
@@ -356,12 +364,36 @@ async def _load_pricing_context(user, cart):
     return {p["id"]: p for p in products}, {ip["product_id"]: ip["price"] for ip in ind_prices}, cd
 
 
+def grouped_cart(cart_items):
+    totals = defaultdict(int)
+    for item in cart_items:
+        totals[item["product_id"]] += item["quantity"]
+    return {"items": [{"product_id": pid, "quantity": qty} for pid, qty in totals.items()]}
+
+
+async def partner_base_lines(user, cart_items, payment_method="cash"):
+    cart = grouped_cart(cart_items)
+    products, negotiated, approved = await _load_pricing_context(user, cart)
+    from routes.features import is_on
+    config = await db.settings.find_one({"key": "payment_settings"}) or {}
+    adjustment = (config.get("value") or {}).get(payment_method+"_adjustment", 0)
+    discount = float((approved or {}).get("admin_percent") or 0) if is_on("cart_discounts", user) else 0
+    if not is_on("price_requests", user):
+        negotiated = {}
+    lines = _price_cart_lines(cart, products, negotiated, discount, adjustment)[0]
+    return [{**line, "price": base_unit(line, products[line["product_id"]], user.get("individual_discount") or 0)} for line in lines]
+
+
 @router.get("/cart/quote")
 async def cart_quote(payment_method: str = "cash", user=Depends(get_current_user)):
     """Goods total exactly as create_order would charge it for this payment method (before promo code / individual discount)."""
     cart = await db.carts.find_one({"user_id": user["id"]})
     if not cart or not cart.get("items"):
         return {"payment_method": payment_method, "goods_total": 0, "sum_floors": 0, "items": []}
+    if (await db.partner_members.find_one({"_id": user["id"], "partner_enabled": True}, {"_id": 1})):
+        p = await _compute_order_pricing(CartPreviewIn(payment_method=payment_method), user, cart)
+        return {"payment_method":payment_method, "goods_total":p["goods_total"], "sum_floors":0,
+                "items":[{k:i[k] for k in ("product_id","price","quantity")} for i in p["items"]]}
     ps = await db.settings.find_one({"key": "payment_settings"})
     adjustment = ((ps or {}).get("value", {}) or {}).get(f"{payment_method}_adjustment", 0) or 0
     products_map, ind_prices_map, cd = await _load_pricing_context(user, cart)
@@ -375,7 +407,7 @@ async def cart_quote(payment_method: str = "cash", user=Depends(get_current_user
     }
 
 
-async def _compute_order_pricing(data, user, cart):
+async def _compute_order_pricing(data, user, cart, private_context=None):
     """All order money math, shared by create_order and the cart preview (no side effects)."""
     # Only payment method discounts are used
     payment_settings = await db.settings.find_one({"key": "payment_settings"})
@@ -398,22 +430,31 @@ async def _compute_order_pricing(data, user, cart):
     ).to_list(len(product_ids))
     ind_prices_map = {ip["product_id"]: ip["price"] for ip in ind_prices}
     from routes.features import is_on as _feature_on
-    if not _feature_on("price_requests"):
+    if not _feature_on("price_requests", user):
         ind_prices_map = {}
     
     # Active approved (unused) cart-wide discount — applies evenly per item, one-time
     active_cart_discount = await db.cart_discount_requests.find_one(
         {"user_id": user["id"], "status": "approved"}, {"_id": 0}
     )
-    if not _feature_on("cart_discounts"):
+    if not _feature_on("cart_discounts", user):
         active_cart_discount = None
     cart_discount_pct = float(active_cart_discount.get("admin_percent") or 0) if active_cart_discount else 0.0
     cart_discount_amount = 0.0
     
     items, subtotal, sum_floors, used_individual_price_product_ids, cart_discount_amount = _price_cart_lines(
         cart, products_map, ind_prices_map, cart_discount_pct, payment_adjustment)
+    member = await get_member(user["id"])
+    personal = bool(member.get("partner_enabled"))
+    private_items = []
+    if personal:
+        inputs = (private_context or {}).get("lines") or cart["items"]
+        private_items = private_lines(member, user, items, products_map, inputs)
+        unit_map = {line["product_id"]: line["final_price"] for line in private_items}
+        items = [safe_line(line, unit_map[line["product_id"]]) for line in items]
+        subtotal = round(sum(line["price"] * line["quantity"] for line in items), 2)
     price_multiplier = 1 + (payment_adjustment / 100) if payment_adjustment != 0 else 1
-    
+
     # Base goods subtotal. For a single method this already includes the per-item
     # payment adjustment (price_multiplier); for mixed payment the multiplier is 1
     # (base prices) and the adjustment is applied per payment part below.
@@ -422,7 +463,7 @@ async def _compute_order_pricing(data, user, cart):
     # Delivery settings
     delivery_settings = await db.settings.find_one({"key": "delivery_settings"})
     delivery_vals = delivery_settings.get("value", {}) if delivery_settings else {}
-    delivery_enabled = delivery_vals.get("delivery_enabled", True)
+    delivery_enabled = delivery_vals.get("delivery_enabled", True) and getattr(data, "delivery_method", "delivery") != "pickup"
     min_free = delivery_vals.get("min_free_delivery", 5000)
     delivery_price = delivery_vals.get("delivery_price", 500)
     # Individual delivery cost overrides site-wide price when set on the client
@@ -451,7 +492,7 @@ async def _compute_order_pricing(data, user, cart):
     balance_to_deduct = 0.0
 
     # Individual (account-wide) discount — applies with every payment method, floor-guarded
-    individual_discount_pct = float(user.get("individual_discount", 0) or 0)
+    individual_discount_pct = 0.0 if personal else float(user.get("individual_discount", 0) or 0)
     individual_discount_amount = 0.0
 
     # Cart-wide promo code (single-method payments only), respects the min_price floor
@@ -524,7 +565,7 @@ async def _compute_order_pricing(data, user, cart):
         # Cart-wide promo code (stacks on top of promos/tiers/cart-discount), floor-guarded
         if getattr(data, 'promo_code', None):
             from routes.promo_codes import validate_promo_code
-            code_doc, disc, err = await validate_promo_code(data.promo_code, user["id"], goods_total)
+            code_doc, disc, err = await validate_promo_code(data.promo_code, user["id"], goods_total, user)
             if err:
                 raise HTTPException(status_code=400, detail=err)
             disc = min(disc, max(0.0, round(goods_total - sum_floors, 2)))
@@ -550,10 +591,20 @@ async def _compute_order_pricing(data, user, cart):
             card_part = total
         elif payment_method == "cash":
             cash_part = total
-    return {"cashback_used": cashback_used, "base_subtotal": base_subtotal, "sum_floors": sum_floors, "active_cart_discount": active_cart_discount, "balance_to_deduct": balance_to_deduct, "card_part": card_part, "cart_discount_amount": cart_discount_amount, "cart_discount_pct": cart_discount_pct, "cash_part": cash_part, "delivery_fee": delivery_fee, "delivery_points_used": delivery_points_used, "goods_total": goods_total, "individual_discount_amount": individual_discount_amount, "individual_discount_pct": individual_discount_pct, "is_deferral": is_deferral, "is_mixed": is_mixed, "items": items, "ozon_base": ozon_base, "paid_from_balance": paid_from_balance, "pay_delivery_with_points": pay_delivery_with_points, "pay_later": pay_later, "pay_with_balance": pay_with_balance, "payment_adjustment": payment_adjustment, "payment_adjustments": payment_adjustments, "payment_method": payment_method, "payment_parts_out": payment_parts_out, "products_map": products_map, "promo_code_amount": promo_code_amount, "promo_code_obj": promo_code_obj, "subtotal": subtotal, "total": total, "used_individual_price_product_ids": used_individual_price_product_ids}
+    if private_items:
+        # A mixed-payment surcharge is a payment fee and does not earn margin.
+        private_items = finalize_lines(private_items, min(goods_total, subtotal), products_map)
+        line_totals = defaultdict(int)
+        for line in private_items:
+            line_totals[line["product_id"]] += kopecks(line["total"])
+        for item in items:
+            total = rub(line_totals[item["product_id"]])
+            item.update(total=total, price=round(total/item["quantity"],2))
+    return {"private_items": private_items, "cashback_used": cashback_used, "base_subtotal": base_subtotal, "sum_floors": sum_floors, "active_cart_discount": active_cart_discount, "balance_to_deduct": balance_to_deduct, "card_part": card_part, "cart_discount_amount": cart_discount_amount, "cart_discount_pct": cart_discount_pct, "cash_part": cash_part, "delivery_fee": delivery_fee, "delivery_points_used": delivery_points_used, "goods_total": goods_total, "individual_discount_amount": individual_discount_amount, "individual_discount_pct": individual_discount_pct, "is_deferral": is_deferral, "is_mixed": is_mixed, "items": items, "ozon_base": ozon_base, "paid_from_balance": paid_from_balance, "pay_delivery_with_points": pay_delivery_with_points, "pay_later": pay_later, "pay_with_balance": pay_with_balance, "payment_adjustment": payment_adjustment, "payment_adjustments": payment_adjustments, "payment_method": payment_method, "payment_parts_out": payment_parts_out, "products_map": products_map, "promo_code_amount": promo_code_amount, "promo_code_obj": promo_code_obj, "subtotal": subtotal, "total": total, "used_individual_price_product_ids": used_individual_price_product_ids}
 
 
 class CartPreviewIn(BaseModel):
+    delivery_method: str = "delivery"
     payment_method: Optional[str] = "cash"
     pay_with_balance: Optional[bool] = False
     payment_parts: Optional[List[dict]] = None
@@ -606,11 +657,126 @@ async def _reserve_cart_stock(cart_items, region: str) -> list:
     return reserved
 
 
+def private_order_data(user, context):
+    return OrderCreate(full_name=context.get("full_name") or user.get("name") or "",
+                       address=context.get("address") or "", phone=context.get("phone") or user.get("phone") or "",
+                       comment=context.get("note") or "", promo_code=context.get("promo_code") or None,
+                       payment_method=context.get("payment_method") or "cash", delivery_method=context.get("delivery_method") or "delivery")
+
+
+def quote_summary(p, data):
+    items = p["private_items"]
+    def total(key):
+        return rub(sum(kopecks(row[key]) for row in items))
+    return {"items":items,"delivery_method":data.delivery_method,"delivery_cost":p["delivery_fee"],
+            "goods_total":p["goods_total"],"total":p["total"],"gross_total":total("gross_total"),
+            "promo_discount":p["promo_code_amount"],"base_total":total("base_total"),"markup_total":total("actual_markup"),
+            "partner_income":total("partner_income"),"base_reward":total("base_reward"),"reward_system":items[0]["reward_system"]}
+
+
+async def partner_quote_lines(user, cart_items, context):
+    cart = grouped_cart(cart_items)
+    await ensure_available(cart["items"])
+    data = private_order_data(user, context)
+    pricing = await _compute_order_pricing(data, user, cart, {**context, "lines":cart_items})
+    require(pricing["private_items"], "Доступ закрыт", 403)
+    return quote_summary(pricing, data)
+
+
+async def place_partner_order(user, cart_items, private_context, idempotency_key):
+    data = private_order_data(user, private_context)
+    return await _submit_purchase(data, user, grouped_cart(cart_items), {**private_context,"lines":cart_items}, idempotency_key)
+
+
 @router.post("/orders", response_model=OrderResponse)
 async def create_order(data: OrderCreate, user=Depends(get_current_user)):
-    cart = await db.carts.find_one({"user_id": user["id"]})
+    return await _submit_purchase(data, user, None, None, data.request_id)
+
+
+def _request_digest(body):
+    return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",",":"), default=str).encode()).hexdigest()
+
+
+async def recover_partner_order(user_id, request_id, raw_body):
+    record = await db.purchase_requests.find_one({"_id":"private:"+user_id+":"+str(request_id)})
+    if record:
+        require(record.get("raw_digest")==_request_digest(raw_body),"Номер запроса уже использован",409)
+        return await db.orders.find_one({"id":record["order_id"],"user_id":user_id},{"_id":0})
+
+
+async def _submit_purchase(data, user, supplied_cart, context, key):
+    uid = user["id"]
+    fingerprint = hashlib.sha256(json.dumps([data.model_dump(),supplied_cart,
+        {k:v for k,v in (context or {}).items() if not k.startswith("_")}],
+        sort_keys=True, default=str).encode()).hexdigest()
+    from pymongo.errors import DuplicateKeyError
+    key_id = ("private:" if context else "store:")+uid+":"+str(key)
+
+    async def replay(found):
+        require(found["fingerprint"]==fingerprint, "Изменились параметры заказа",409)
+        if found.get("state")=="failed":
+            raise HTTPException(found["status_code"],found["detail"])
+        if found.get("state")=="processing":
+            raise HTTPException(409,"Этот заказ уже обрабатывается. Проверьте историю заказов.")
+        order = await db.orders.find_one({"id":found["order_id"],"user_id":uid},{"_id":0})
+        require(order,"Проверьте историю заказов",409)
+        return order
+
+    async def execute(order_id=None):
+        cart = supplied_cart if supplied_cart is not None else await db.carts.find_one({"user_id":uid})
+        return await _create_order(data, user, cart, context,
+                                   clear_cart_after=supplied_cart is None, order_id=order_id)
+
+    async def place():
+        if key:
+            found = await db.purchase_requests.find_one({"_id":key_id})
+            if found:
+                return await replay(found)
+        order = await execute()
+        if key:
+            await db.purchase_requests.insert_one({"_id":key_id,"fingerprint":fingerprint,
+                "raw_digest":_request_digest((context or {}).get("_raw_body")),"order_id":order["id"]})
+        return order
+
+    membership = bool(context or await db.partner_members.find_one({"_id":uid,"partner_enabled":True},{"_id":1}))
+    if not key and not membership:
+        return await execute()
+    if key and not membership:
+        topology = await client.admin.command("hello")
+        if not topology.get("setName") and topology.get("msg")!="isdbgrid":
+            # Standalone Mongo retains the store's existing workflow. The unique claim
+            # precedes any stock or money movement. An interrupted purchase is never repeated.
+            order_id = str(uuid.uuid4())
+            try:
+                await db.purchase_requests.insert_one({"_id":key_id,"state":"processing","fingerprint":fingerprint,
+                    "order_id":order_id,"created_at":datetime.now(timezone.utc).isoformat()})
+            except DuplicateKeyError:
+                return await replay(await db.purchase_requests.find_one({"_id":key_id}))
+            try:
+                order = await execute(order_id)
+            except HTTPException as error:
+                await db.purchase_requests.update_one({"_id":key_id},{"$set":{
+                    "state":"failed","status_code":error.status_code,"detail":error.detail}})
+                raise
+            await db.purchase_requests.update_one({"_id":key_id},{"$set":{"state":"complete"}})
+            return order
+    try:
+        return await run_purchase(client, place)
+    except DuplicateKeyError:
+        found = await db.purchase_requests.find_one({"_id":key_id}) if key else None
+        if not found:
+            raise
+        return await replay(found)
+
+
+async def _create_order(data, user, cart, private_context=None, clear_cart_after=True, order_id=None):
     if not cart or not cart.get("items"):
         raise HTTPException(status_code=400, detail="Cart is empty")
+    if manager_order.get():
+        for it in cart["items"]:
+            product=await db.products.find_one({"id":it["product_id"]},{"stock":1,"name":1})
+            require(product,"Товар не найден",404)
+            require((product.get("stock") or 0)>=it["quantity"],"Недостаточно товара на складе",400)
     await ensure_available(cart["items"])
     reserved = await _reserve_cart_stock(cart["items"], user.get("region", "") or "")
     try:
@@ -625,10 +791,21 @@ async def create_order(data: OrderCreate, user=Depends(get_current_user)):
         if data.vehicle_id and vehicle_mode != "off":
             from routes.garage import own_vehicle
             vehicle_id = (await own_vehicle(user["id"], data.vehicle_id))["id"]
-        elif vehicle_mode == "required" and not manager_order.get() \
+        elif vehicle_mode == "required" and not private_context and not manager_order.get() \
                 and await db.garage_vehicles.count_documents({"user_id": user["id"], "deleted_at": None}) > 0:
             raise HTTPException(status_code=400, detail="Укажите, для какой техники из гаража эта покупка")
-        pricing = await _compute_order_pricing(data, user, cart)
+        pricing = await _compute_order_pricing(data, user, cart, private_context)
+        if pricing["private_items"]:
+            from purchase_transaction import current_session
+            require(current_session() is not None,"Обновились условия оформления. Обновите корзину.",409)
+        if private_context:
+            require(pricing["private_items"], "Доступ закрыт", 403)
+            expected = private_context.get("_expected_quote")
+            if expected is not None:
+                actual = quote_summary(pricing,data)
+                require(all(expected.get(k)==v for k,v in actual.items()), "Расчёт заказа изменился. Проверьте новую цену.", 409)
+            if private_context.get("expected_total") is not None:
+                require(kopecks(private_context["expected_total"])==kopecks(pricing["total"]), "Изменилась цена заказа", 409)
         active_cart_discount = pricing["active_cart_discount"]
         balance_to_deduct = pricing["balance_to_deduct"]
         card_part = pricing["card_part"]
@@ -671,7 +848,10 @@ async def create_order(data: OrderCreate, user=Depends(get_current_user)):
         # Reward in the client's chosen system (points / Ozon certificate / cashback); accrued on fulfillment
         from routes.rewards import compute_order_reward
         cashback_used = pricing["cashback_used"]
-        reward = await compute_order_reward(user, items, ozon_base, promo_code_obj["code"] if promo_code_obj else None)
+        if pricing["private_items"]:
+            reward = {"system":None, "amount":0, "rates":{}, "scale":1, "round_to":1}
+        else:
+            reward = await compute_order_reward(user, items, ozon_base, promo_code_obj["code"] if promo_code_obj else None)
         reward_system = reward["system"]
         reward_points = reward["amount"] if reward_system == "points" else 0
 
@@ -749,7 +929,7 @@ async def create_order(data: OrderCreate, user=Depends(get_current_user)):
         else:
             order_payment_status = "unpaid"
 
-        order_id = str(uuid.uuid4())
+        order_id = order_id or str(uuid.uuid4())
         if cashback_used > 0:
             res = await db.users.update_one({"id": user["id"], "cashback_balance": {"$gte": cashback_used}}, {"$inc": {"cashback_balance": -cashback_used}})
             if not res.modified_count:
@@ -766,6 +946,7 @@ async def create_order(data: OrderCreate, user=Depends(get_current_user)):
             "total": total,
             "subtotal": round(subtotal, 2),
             "delivery_fee": delivery_fee,
+            "delivery_method": data.delivery_method,
             "payment_adjustment": payment_adjustment,
             "individual_discount_percent": individual_discount_pct if individual_discount_amount > 0 else 0,
             "individual_discount_amount": individual_discount_amount,
@@ -776,10 +957,10 @@ async def create_order(data: OrderCreate, user=Depends(get_current_user)):
             "delivery_paid_with_points": bool(delivery_points_used > 0),
             "delivery_points_used": delivery_points_used,
             "status": "pending",
-            "full_name": data.full_name,
-            "address": data.address,
-            "phone": data.phone,
-            "comment": data.comment,
+            "full_name": (user.get("name") or "") if private_context else data.full_name,
+            "address": "" if private_context else data.address,
+            "phone": "" if private_context else data.phone,
+            "comment": None if private_context else data.comment,
             "payment_method": order_payment_method,
             "paid_from_balance": paid_from_balance,
             "is_deferral": is_deferral,
@@ -815,6 +996,13 @@ async def create_order(data: OrderCreate, user=Depends(get_current_user)):
             )
     
         await db.orders.insert_one(order)
+        if pricing["private_items"]:
+            context = private_context or {}
+            await save_snapshot(order_id, user["id"], pricing["private_items"],
+                client_id=context.get("client_id") or "", vehicle_id=context.get("vehicle_id") or "",
+                delivery_cost=delivery_fee, delivery_method=data.delivery_method,
+                promo_code=order.get("promo_code"), payment_method=order_payment_method,
+                shipping={k:context.get(k,"") for k in ("full_name","address","phone","note")} if private_context else {})
     except BaseException:
         await _release_cart_stock(cart["items"], reserved)
         raise
@@ -867,7 +1055,7 @@ async def create_order(data: OrderCreate, user=Depends(get_current_user)):
     await notify_admin("new_order", "Новый заказ", f"Заказ #{order_id[:8]} от {user.get('name', user.get('email', ''))} на {total:.2f} ₽", "/admin/orders")
     
     # Send Telegram notification about new order
-    await send_telegram_order_notification(order, user)
+    await after_purchase(send_telegram_order_notification, order, user)
     
     # Price map for COGS/profit report (revenue per product line)
     order_price_map = {it.get("product_id"): it.get("price", 0) for it in items}
@@ -910,7 +1098,8 @@ async def create_order(data: OrderCreate, user=Depends(get_current_user)):
     if order_allocations:
         await db.orders.update_one({"id": order_id}, {"$set": {"stock_allocations": order_allocations}})
     
-    await db.carts.update_one({"user_id": user["id"]}, {"$set": {"items": []}})
+    if clear_cart_after:
+        await db.carts.update_one({"user_id": user["id"]}, {"$set": {"items": []}})
     
     return order
 
@@ -1371,6 +1560,11 @@ async def pay_additional_amount(order_id: str, payment_data: dict, user=Depends(
 
 @router.post("/orders/{order_id}/cancel")
 async def cancel_order_by_customer(order_id: str, user=Depends(get_current_user)):
+    from purchase_transaction import private_transition
+    return await private_transition(order_id, lambda: _cancel_order_by_customer(order_id,user))
+
+
+async def _cancel_order_by_customer(order_id: str, user=Depends(get_current_user)):
     """Customer cancels order - allowed when awaiting confirmation or within 24h of processing"""
     order = await db.orders.find_one({"id": order_id, "user_id": user["id"]}, {"_id": 0})
     if not order:
@@ -1439,7 +1633,8 @@ async def get_favorites(user=Depends(get_current_user)):
         return {"items": []}
     
     products = await db.products.find({"id": {"$in": product_ids}}, {"_id": 0}).to_list(len(product_ids))
-    return {"items": products}
+    from routes.products import storefront_products, _public_product
+    return {"items": await storefront_products([_public_product(p) for p in products],user)}
 
 
 @router.post("/favorites/add")
@@ -1591,6 +1786,8 @@ async def merge_orders(payload: dict, user: dict = Depends(get_current_user)):
     if not isinstance(order_ids, list) or len(order_ids) < 2:
         raise HTTPException(status_code=400, detail="Need at least 2 order_ids")
 
+    if await db.partner_order_snapshots.find_one({"_id":{"$in":order_ids}},{"_id":1}):
+        raise HTTPException(409, "Заказы с зафиксированным расчётом объединять нельзя")
     orders = await db.orders.find({"id": {"$in": order_ids}}, {"_id": 0}).to_list(len(order_ids))
     if len(orders) != len(order_ids):
         raise HTTPException(status_code=404, detail="Some orders not found")
@@ -1711,6 +1908,11 @@ async def toggle_ozon_certificate(order_id: str, payload: dict, user: dict = Dep
 
 @router.patch("/admin/orders/{order_id}/fulfill")
 async def fulfill_order_partial(order_id: str, payload: dict, user: dict = Depends(get_current_user)):
+    from purchase_transaction import private_transition
+    return await private_transition(order_id, lambda: _fulfill_order_partial(order_id,payload,user))
+
+
+async def _fulfill_order_partial(order_id: str, payload: dict, user: dict = Depends(get_current_user)):
     """Admin sets per-item quantity_fulfilled. Recalculates fulfilled total.
     If all items fully fulfilled → order.status = 'completed'; else 'partially_fulfilled'.
 
@@ -1812,6 +2014,9 @@ async def reward_cart_preview(amount: float = None, promo_code: str = None, user
     from routes.rewards import get_reward_settings, active_system, compute_order_reward, SYSTEMS
     from routes.features import is_on
     settings = await get_reward_settings()
+    member = await db.partner_members.find_one({"_id":user["id"],"partner_enabled":True},{"_id":1})
+    if member:
+        return {"system":None,"amount":0,"total_points":0,"programs":[],"needs_choice":False}
     system = active_system(user, settings)
     base = {"system": system, "amount": 0, "total_points": 0, "programs": [],
             "needs_choice": is_on("rewards", user) and user.get("reward_system") not in SYSTEMS and any(settings[k]["enabled"] for k in SYSTEMS)}

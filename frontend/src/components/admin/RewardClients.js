@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { Input } from '../ui/input';
-import { Button } from '../ui/button';
+import { PARTNER_ADMIN_URL } from './PartnerAdminPanel';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
-const fmt = (n) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(n || 0);
 const LABELS = { points: 'Бонусные баллы', ozon: 'Сертификаты Ozon', cashback: 'Кэшбэк' };
 
 export const RewardClients = () => {
@@ -26,16 +26,6 @@ export const RewardClients = () => {
     try {
       await axios.put(`${API}/admin/rewards/users/${u.id}`, { reward_system: reward_system || null });
       toast.success('Бонусная система клиента изменена');
-      load();
-    } catch (e) { toast.error(e.response?.data?.detail || 'Ошибка'); }
-  };
-
-  const adjustCashback = async (u) => {
-    const raw = window.prompt(`Корректировка кэшбэка для ${u.name || u.email}.\nВведите сумму (отрицательная — списать):`);
-    if (!raw) return;
-    try {
-      await axios.post(`${API}/admin/rewards/users/${u.id}/cashback`, { amount: Number(raw.replace(',', '.')) });
-      toast.success('Кэшбэк скорректирован');
       load();
     } catch (e) { toast.error(e.response?.data?.detail || 'Ошибка'); }
   };
@@ -61,9 +51,9 @@ export const RewardClients = () => {
               <p className="text-xs text-slate-400">{u.email} · {u.customer_status === 'wholesale' ? 'опт' : 'розница'}</p>
             </div>
             {u.reward_system === 'cashback' && (
-              <Button type="button" variant="outline" size="sm" className="rounded-xl tabular-nums" onClick={() => adjustCashback(u)} data-testid={`reward-client-${u.id}-cashback`}>
-                {fmt(u.cashback_balance)} ₽
-              </Button>
+              <Link className="rounded-xl border border-slate-200 px-3 py-1.5 text-sm font-semibold text-teal-700" to={PARTNER_ADMIN_URL + '&clubTab=members&client=' + encodeURIComponent(u.id)} data-testid={`reward-client-${u.id}-cashback`}>
+                Закрытый баланс
+              </Link>
             )}
             <select value={u.reward_system || ''} onChange={(e) => setSystem(u, e.target.value)} className="h-9 rounded-xl border border-slate-200 bg-white px-3 text-sm" data-testid={`reward-client-${u.id}-system`}>
               <option value="">Не выбрана (клиент выберет сам)</option>

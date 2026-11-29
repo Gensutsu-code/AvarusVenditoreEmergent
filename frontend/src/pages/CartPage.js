@@ -3,6 +3,7 @@ import { useFeatures } from '../context/FeaturesContext';
 import { garageTypeLabel } from '../lib/garageTypes';
 import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import { extendedFeatureDefaults } from '../lib/extendedFeatureDefaults';
 import { Trash2, ArrowLeft, ShoppingCart, Minus, Plus, Package, TrendingUp, Truck, PartyPopper, Award, Banknote, CreditCard, Wallet, Sparkles, Clock, Loader2, FileText, ShoppingBag, MessageSquare, Tag } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
@@ -46,7 +47,7 @@ export default function CartPage() {
   const { refresh: refreshIndividualPrices } = useIndividualPrice();
   const navigate = useNavigate();
 
-  const formatPrice = (price) => new Intl.NumberFormat('ru-RU').format(Math.round(price));
+  const formatPrice = (price) => new Intl.NumberFormat('ru-RU').format(price);
 
   // Settings
   const [delivery, setDelivery] = useState({ min_free_delivery: 5000, delivery_price: 500, delivery_enabled: true });
@@ -63,6 +64,8 @@ export default function CartPage() {
   const [bonusPreview, setBonusPreview] = useState({ total_points: 0, programs: [] });
 
   // Checkout state
+  const [deliveryMethod, setDeliveryMethod] = useState('delivery');
+  const pickup = deliveryMethod === 'pickup';
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [payWithBalance, setPayWithBalance] = useState(false);
   const [payWithDeferral, setPayWithDeferral] = useState(false);
@@ -70,11 +73,13 @@ export default function CartPage() {
   const [mixedMode, setMixedMode] = useState(false);
   const [quote, setQuote] = useState(null);
   const [preview, setPreview] = useState(null);
+  const [previewRetry, setPreviewRetry] = useState(0);
   const [mixedMethods, setMixedMethods] = useState([]); // up to 2 of: balance, card, cash
   const [mix1Amount, setMix1Amount] = useState('');
   const [form, setForm] = useState({ full_name: '', address: '', phone: '', comment: '', vehicle_id: '' });
   const [vehicles, setVehicles] = useState([]);
   const { isOn: featureOn, settings: featureSettings } = useFeatures();
+  const cartDiscountLimit = Math.min(90, Math.max(1, Number(featureSettings.cart_discounts?.max_requested_percent) || extendedFeatureDefaults.cart_discounts.max_requested_percent));
   const vehicleMode = featureOn('garage') ? (featureSettings.garage?.checkout_mode || 'optional') : 'off';
   useEffect(() => { if (user) axios.get(`${API}/garage/vehicles`).then(r => setVehicles(r.data || [])).catch(() => {}); }, [user]);
   const [agreedToTerms, setAgreedToTerms] = useState(true);
@@ -92,8 +97,6 @@ export default function CartPage() {
   const [promoInfo, setPromoInfo] = useState(null); // { discount, message, code }
   const [promoChecking, setPromoChecking] = useState(false);
   const [payDeliveryWithPoints, setPayDeliveryWithPoints] = useState(false);
-  const [rewardInfo, setRewardInfo] = useState(null);
-  const [cashbackInput, setCashbackInput] = useState('');
 
   const cartTotal = cart.items.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
@@ -116,7 +119,6 @@ export default function CartPage() {
     axios.get(`${API}/user/last-shipping`).then(r => setForm({ full_name: r.data.full_name || '', address: r.data.address || '', phone: r.data.phone || '', comment: '' })).catch(() => {});
     axios.get(`${API}/cart-discount-requests/my`).then(r => setCdReq((r.data || []).find(x => x.status === 'pending' || x.status === 'approved') || null)).catch(() => {});
     axios.get(`${API}/bonus/my-points`).then(r => setBonusPoints(r.data.total_points || 0)).catch(() => {});
-    axios.get(`${API}/rewards/me`).then(r => setRewardInfo(r.data)).catch(() => {});
   }, [user]);
 
   // ----- Totals -----
@@ -133,6 +135,7 @@ export default function CartPage() {
 
   // Server quote: goods total for the chosen payment method with every item clamped to its minimum price
   const quoteMethod = mixedMode ? 'none' : (payWithDeferral ? 'deferral' : (payWithBalance ? 'balance' : paymentMethod));
+  const checkoutAttempt = useRef(null);
   const cartSig = cart.items.map(i => `${i.product_id}:${i.quantity}:${i.price}`).join('|');
   useEffect(() => {
     if (!user || !cartSig) { setQuote(null); return undefined; }
@@ -146,14 +149,14 @@ export default function CartPage() {
   const mixRaw = mixCharged1 + mixCharged2;
   const goodsTotal = mixReady
     ? Math.max(mixRaw, Math.round(sumFloors))
-    : (mixedMode ? cartTotal : (quoteReady ? Math.round(quote.goods_total) : (singleAdj !== 0 ? Math.round(cartTotal * (1 + singleAdj / 100)) : cartTotal)));
+    : (mixedMode ? cartTotal : (quoteReady ? quote.goods_total : (singleAdj !== 0 ? Math.round(cartTotal * (1 + singleAdj / 100)) : cartTotal)));
 
   // Promo code (single-method only) — applied before individual discount, floor-guarded server-side
   const localPromoDiscount = (!mixedMode && promoInfo) ? Math.min(promoInfo.discount || 0, goodsTotal) : 0;
   const goodsAfterPromo = Math.max(0, goodsTotal - localPromoDiscount);
 
   // Individual account-wide discount — any payment method, never below the sum of minimum prices
-  const individualDiscountPct = (!mixedMode || mixReady) ? (Number(user?.individual_discount) || 0) : 0;
+  const individualDiscountPct = cart.final_prices ? 0 : ((!mixedMode || mixReady) ? (Number(user?.individual_discount) || 0) : 0);
   const localIndividualDiscountAmount = individualDiscountPct > 0
     ? Math.min(Math.round(goodsAfterPromo * individualDiscountPct / 100), Math.max(0, Math.floor(goodsAfterPromo - sumFloors)))
     : 0;
@@ -161,21 +164,38 @@ export default function CartPage() {
 
   // Server preview: the exact totals the order will be created with
   const previewBody = mixedMode
-    ? (mixReady && a1 > 0 && a1 < cartTotal ? { payment_parts: [{ method: mixM1, amount: a1 }, { method: mixM2, amount: a2 }] } : null)
-    : { payment_method: quoteMethod, pay_with_balance: payWithBalance, promo_code: promoInfo?.code || null };
-  const previewSig = previewBody ? `${cartSig}#${JSON.stringify(previewBody)}` : '';
+    ? (mixReady && a1 > 0 && a1 < cartTotal ? { delivery_method: deliveryMethod, payment_parts: [{ method: mixM1, amount: a1 }, { method: mixM2, amount: a2 }] } : null)
+    : { payment_method: quoteMethod, delivery_method: deliveryMethod, pay_delivery_with_points: payDeliveryWithPoints, pay_with_balance: payWithBalance, promo_code: promoInfo?.code || null };
+  const previewJson = previewBody ? JSON.stringify(previewBody) : '';
+  const selectedQuantities = JSON.stringify(cart.items.map(i => [i.product_id, i.quantity]).sort());
+  const previewSig = JSON.stringify([user?.id, cartSig, previewJson]);
   useEffect(() => {
-    if (!user || !cartSig || !previewSig) { setPreview(null); return undefined; }
-    let alive = true;
-    const t = setTimeout(() => {
-      axios.post(`${API}/cart/preview`, JSON.parse(previewSig.slice(previewSig.indexOf('#') + 1)))
-        .then(r => { if (alive) setPreview({ ...r.data, sig: previewSig }); })
-        .catch(() => { if (alive) setPreview(null); });
-    }, 250);
-    return () => { alive = false; clearTimeout(t); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user, previewSig]);
-  const pv = preview && preview.sig === previewSig ? preview : null;
+    if (!user || !cartSig || !previewJson) { setPreview(null); return undefined; }
+    let active = true;
+    let timer;
+    let attempts = 0;
+    async function loadPreview() {
+      try {
+        const {data} = await axios.post(`${API}/cart/preview`, JSON.parse(previewJson));
+        if (!active) return;
+        const quoted = JSON.stringify(data.items.map(i => [i.product_id, i.quantity]).sort());
+        if (quoted !== selectedQuantities) {
+          // A quantity edit may still be in flight when the first quote reaches the server.
+          if (++attempts < 3) { timer = setTimeout(loadPreview, 400); return; }
+          setPreview({sig: previewSig, error: 'Состав корзины изменился'});
+          await fetchCart();
+          return;
+        }
+        setPreview({...data, sig: previewSig});
+      } catch (error) {
+        if (active) setPreview({sig: previewSig, error: error.response?.data?.detail || 'Не удалось пересчитать стоимость'});
+      }
+    }
+    timer = setTimeout(loadPreview, 250);
+    return () => { active = false; clearTimeout(timer); };
+  }, [user, cartSig, selectedQuantities, previewJson, previewSig, previewRetry, fetchCart]);
+  const currentPreview = preview?.sig === previewSig ? preview : null;
+  const pv = currentPreview && !currentPreview.error ? currentPreview : null;
   const goodsAfterIndividual = pv ? pv.goods_total : localGoodsAfterIndividual;
   const mixK = mixRaw > 0 ? goodsAfterIndividual / mixRaw : 1;
 
@@ -196,15 +216,12 @@ export default function CartPage() {
 
   // Pay delivery with bonus points (1 балл = 1 ₽)
   const canPayDeliveryWithPoints = !mixedMode && deliveryFee > 0 && bonusPoints >= Math.round(deliveryFee);
+  useEffect(() => {
+    if (pv && !canPayDeliveryWithPoints) setPayDeliveryWithPoints(false);
+  }, [pv, canPayDeliveryWithPoints]);
   const deliveryPaidWithPoints = payDeliveryWithPoints && canPayDeliveryWithPoints;
   const moneyDelivery = deliveryPaidWithPoints ? 0 : deliveryFee;
-  // Pay part of the goods with cashback (cashback system only, single-method payments)
-  const cashbackCfg = rewardInfo?.system === 'cashback' ? rewardInfo.config : null;
-  const cashbackMax = (cashbackCfg?.allow_pay && !mixedMode)
-    ? Math.max(0, Math.min(rewardInfo.cashback_balance || 0, Math.floor(goodsAfterIndividual * cashbackCfg.max_pay_percent) / 100))
-    : 0;
-  const cashbackApplied = Math.round(Math.max(0, Math.min(Number(cashbackInput) || 0, cashbackMax)) * 100) / 100;
-  const finalTotal = goodsAfterIndividual - cashbackApplied + moneyDelivery;
+  const finalTotal = pv ? pv.total : goodsAfterIndividual + moneyDelivery;
 
   // Whole order arrives when its slowest item arrives
   const orderEta = (() => {
@@ -221,7 +238,7 @@ export default function CartPage() {
 
   const submitCartDiscount = async () => {
     const p = Number(cdPercent);
-    if (!p || p <= 0 || p > 90) { toast.error('Введите процент от 1 до 90'); return; }
+    if (!Number.isFinite(p) || p < 1 || p > cartDiscountLimit) { toast.error(`Введите процент от 1 до ${cartDiscountLimit}`); return; }
     setCdBusy(true);
     try {
       await axios.post(`${API}/cart-discount-requests`, { requested_percent: p });
@@ -250,7 +267,7 @@ export default function CartPage() {
     if (!code) { toast.error('Введите промокод'); return; }
     setPromoChecking(true);
     try {
-      const r = await axios.post(`${API}/promo-codes/validate`, { code, goods_total: goodsTotal });
+      const r = await axios.post(`${API}/promo-codes/validate`, { code, goods_total: goodsTotal, payment_method:quoteMethod });
       if (r.data?.valid) {
         setPromoInfo({ discount: r.data.discount, message: r.data.message, code: r.data.code });
         toast.success(r.data.message);
@@ -280,7 +297,7 @@ export default function CartPage() {
     if (mixedMode) { setPromoInfo(null); return; }
     const code = promoInfo.code;
     const t = setTimeout(() => {
-      axios.post(`${API}/promo-codes/validate`, { code, goods_total: goodsTotal })
+      axios.post(`${API}/promo-codes/validate`, { code, goods_total: goodsTotal, payment_method:quoteMethod })
         .then(r => {
           if (r.data?.valid) setPromoInfo({ discount: r.data.discount, message: r.data.message, code: r.data.code });
           else { setPromoInfo(null); toast.error(r.data?.message || 'Промокод больше не действует'); }
@@ -289,7 +306,7 @@ export default function CartPage() {
     }, 400);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [goodsTotal, mixedMode]);
+  }, [goodsTotal, mixedMode, quoteMethod]);
 
   const isMethodEnabled = (m) => paymentSettings[`${m}_enabled`] !== false;
   const canPayWithBalance = prepaymentSettings.prepayment_enabled && userBalance >= finalTotal;
@@ -300,7 +317,7 @@ export default function CartPage() {
   const showPayLater = deferredEnabled && !mixedMode && !payWithBalance && !payWithDeferral && (paymentMethod === 'card' || paymentMethod === 'crypto');
 
   // ----- Free-delivery celebration -----
-  const freeDeliveryReached = delivery.delivery_enabled && delivery.min_free_delivery > 0 && goodsAfterIndividual >= delivery.min_free_delivery;
+  const freeDeliveryReached = !pickup && delivery.delivery_enabled && delivery.min_free_delivery > 0 && goodsAfterIndividual >= delivery.min_free_delivery;
   const [celebrate, setCelebrate] = useState(false);
   const prevReachedRef = useRef(false);
   useEffect(() => {
@@ -330,11 +347,25 @@ export default function CartPage() {
     if (pts > 0) window.dispatchEvent(new CustomEvent('bonus-points-earned', { detail: { amount: pts } }));
   };
 
+  const sendOrder = async details => {
+    const orderDetails = {
+      ...details,
+      delivery_method: deliveryMethod,
+      address: pickup ? '' : details.address,
+      ...(pv && {expected_total: pv.total}),
+    };
+    const signature = JSON.stringify([user?.id, cartSig, orderDetails]);
+    if (checkoutAttempt.current?.signature !== signature) checkoutAttempt.current = {signature, key:crypto.randomUUID()};
+    const response = await axios.post(API + '/orders', {...orderDetails, request_id:checkoutAttempt.current.key});
+    checkoutAttempt.current = null;
+    return response;
+  };
+
   const handleCryptoSuccess = async (txHash) => {
     setShowCryptoModal(false);
     try {
       const expectedPts = await fetchExpectedPoints();
-      const res = await axios.post(`${API}/orders`, { ...form, payment_method: 'crypto', crypto_tx_hash: txHash, pay_delivery_with_points: deliveryPaidWithPoints, use_cashback: cashbackApplied, promo_code: promoInfo?.code || undefined });
+      const res = await sendOrder({ ...form, payment_method: 'crypto', crypto_tx_hash: txHash, pay_delivery_with_points: deliveryPaidWithPoints, promo_code: promoInfo?.code || undefined });
       setOrderId(res.data.id);
       await fetchCart();
       setCdReq(null);
@@ -350,7 +381,9 @@ export default function CartPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!form.full_name.trim() || !form.address.trim() || !form.phone.trim()) { toast.error('Заполните все обязательные поля'); return; }
+    if (!mixedMode && !payWithBalance && !payWithDeferral && !isMethodEnabled(paymentMethod)) { toast.error('Выберите доступный способ оплаты'); return; }
+    if (!pv) { toast.error('Дождитесь пересчёта корзины'); return; }
+    if (!form.full_name.trim() || (!pickup && !form.address.trim()) || !form.phone.trim()) { toast.error('Заполните все обязательные поля'); return; }
     if (vehicleMode === 'required' && vehicles.length > 0 && !form.vehicle_id) { toast.error('Выберите, для какой техники эта покупка'); return; }
     trackClick('place_order', '/cart');
     setLoading(true);
@@ -360,7 +393,7 @@ export default function CartPage() {
       if (mixedMode) {
         if (mixedMethods.length !== 2) { toast.error('Выберите два способа оплаты'); setLoading(false); return; }
         if (!a1 || a1 <= 0 || a1 >= cartTotal) { toast.error(`Сумма первого способа: от 1 до ${formatPrice(cartTotal - 1)} ₽`); setLoading(false); return; }
-        const res = await axios.post(`${API}/orders`, {
+        const res = await sendOrder({
           ...form,
           payment_parts: [{ method: mixM1, amount: a1 }, { method: mixM2, amount: a2 }],
         });
@@ -386,12 +419,12 @@ export default function CartPage() {
         return;
       }
 
-      const res = await axios.post(`${API}/orders`, {
+      const res = await sendOrder({
         ...form,
         payment_method: payWithDeferral ? 'deferral' : (payWithBalance ? 'balance' : paymentMethod),
         pay_with_balance: payWithBalance,
         pay_later: showPayLater ? payLater : false,
-        pay_delivery_with_points: deliveryPaidWithPoints, use_cashback: cashbackApplied,
+        pay_delivery_with_points: deliveryPaidWithPoints,
         promo_code: promoInfo?.code || undefined,
       });
       setOrderId(res.data.id);
@@ -408,6 +441,7 @@ export default function CartPage() {
       else toast.success('Заказ оформлен!');
       navigate('/orders');
     } catch (err) {
+      if (err.response?.status === 409) { setPreview(null); setPreviewRetry(n => n + 1); fetchCart(); }
       toast.error(err.response?.data?.detail || 'Ошибка оформления заказа');
     } finally {
       setLoading(false);
@@ -508,7 +542,7 @@ export default function CartPage() {
           );
         })()}
 
-        <RewardPreviewBar total={Math.max(0, goodsAfterIndividual - cashbackApplied)} promoCode={promoInfo?.code} />
+        <RewardPreviewBar total={Math.max(0, goodsAfterIndividual)} promoCode={promoInfo?.code} />
 
         <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-8 mt-2">
           {/* LEFT: Cart items + shipping + payment */}
@@ -576,9 +610,15 @@ export default function CartPage() {
                 <Input value={form.full_name} onChange={(e) => setForm({ ...form, full_name: e.target.value })} placeholder="Иванов Иван Иванович" className="h-12 rounded-xl" required data-testid="checkout-fullname" />
               </div>
               <div>
+                <Label htmlFor="checkout-delivery-method" className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 block">Получение заказа</Label>
+                <select id="checkout-delivery-method" value={deliveryMethod} onChange={e => setDeliveryMethod(e.target.value)} className="w-full h-12 rounded-xl border border-slate-200 bg-white px-3">
+                  <option value="delivery">Доставка</option><option value="pickup">Самовывоз</option>
+                </select>
+              </div>
+              {!pickup && <div>
                 <Label className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 block">Адрес доставки *</Label>
                 <Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="Город, улица, дом, квартира" className="h-12 rounded-xl" required data-testid="checkout-address" />
-              </div>
+              </div>}
               <div>
                 <Label className="text-xs font-bold uppercase tracking-widest text-slate-500 mb-2 block">Телефон *</Label>
                 <Input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+7 (___) ___-__-__" className="h-12 rounded-xl" required data-testid="checkout-phone" />
@@ -779,9 +819,9 @@ export default function CartPage() {
                     <span>−{formatPrice(individualDiscountAmount)} ₽</span>
                   </div>
                 )}
-                {delivery.delivery_enabled && (
+                {(pickup || delivery.delivery_enabled) && (
                   <div className="flex justify-between text-sm" data-testid="delivery-fee-row">
-                    <span className="text-slate-600">Доставка:</span>
+                    <span className="text-slate-600">{pickup ? 'Самовывоз:' : 'Доставка:'}</span>
                     {isFreeDelivery ? (
                       <span className="text-emerald-600 font-medium">Бесплатно</span>
                     ) : deliveryPaidWithPoints ? (
@@ -803,21 +843,7 @@ export default function CartPage() {
                 {canPayDeliveryWithPoints && (
                   <p className="text-[11px] text-slate-400" data-testid="bonus-points-balance">Доступно баллов: {formatPrice(bonusPoints)}</p>
                 )}
-                {cashbackMax > 0 && (
-                  <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200" data-testid="cashback-pay-block">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-emerald-700">Оплатить кэшбэком (доступно {formatPrice(cashbackMax)} ₽)</span>
-                      <button type="button" className="text-xs font-semibold text-emerald-700 hover:underline" onClick={() => setCashbackInput(String(cashbackMax))} data-testid="cashback-pay-max-btn">Списать всё</button>
-                    </div>
-                    <input type="number" min="0" step="0.01" max={cashbackMax} value={cashbackInput} onChange={(e) => setCashbackInput(e.target.value)} placeholder="0" className="mt-2 w-full h-9 rounded-lg border border-emerald-200 bg-white px-3 text-sm" data-testid="cashback-pay-input" />
-                  </div>
-                )}
-                {cashbackApplied > 0 && (
-                  <div className="flex justify-between text-sm font-medium text-emerald-600" data-testid="cashback-pay-line">
-                    <span>Оплата кэшбэком:</span>
-                    <span>−{formatPrice(cashbackApplied)} ₽</span>
-                  </div>
-                )}
+
                 {bonusPreview.total_points > 0 && (
                   <div className="flex justify-between text-sm" data-testid="cart-bonus-preview">
                     <span className="text-amber-600 flex items-center gap-1.5"><Award className="w-4 h-4" />Бонусы за заказ</span>
@@ -826,7 +852,7 @@ export default function CartPage() {
                 )}
                 <div className="border-t border-slate-200/50 pt-3 flex justify-between items-center">
                   <span className="font-semibold text-slate-800">К оплате:</span>
-                  <span className="text-2xl font-bold text-teal-600" data-testid="checkout-total">{formatPrice(finalTotal)} <span className="text-sm text-slate-400">₽</span></span>
+                  <span className="text-2xl font-bold text-teal-600" data-testid="checkout-total">{!pv ? '—' : <>{formatPrice(finalTotal)} <span className="text-sm text-slate-400">₽</span></>}</span>
                 </div>
 
                 {/* Promo code */}
@@ -880,7 +906,10 @@ export default function CartPage() {
                 </label>
               </div>
 
-              <Button type="submit" disabled={loading || !agreedToTerms || (mixedMode && mixedMethods.length !== 2)} className={`w-full font-bold uppercase tracking-wide h-14 rounded-2xl text-base transition-all duration-200 active:scale-[0.98] ${(agreedToTerms && !(mixedMode && mixedMethods.length !== 2)) ? 'bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white shadow-lg shadow-teal-500/25 hover:shadow-xl hover:shadow-teal-500/30' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}`} data-testid="place-order-btn">
+              {currentPreview?.error && <p className="mb-3 text-sm text-rose-700" role="alert">
+                {currentPreview.error}. <button type="button" className="underline" onClick={() => setPreviewRetry(n => n + 1)}>Повторить расчёт</button>
+              </p>}
+              <Button type="submit" disabled={loading || !agreedToTerms || (!pv) || (!mixedMode && !payWithBalance && !payWithDeferral && !isMethodEnabled(paymentMethod)) || (mixedMode && mixedMethods.length !== 2)} className={`w-full font-bold uppercase tracking-wide h-14 rounded-2xl text-base transition-all duration-200 active:scale-[0.98] ${(agreedToTerms && !(mixedMode && mixedMethods.length !== 2)) ? 'bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white shadow-lg shadow-teal-500/25 hover:shadow-xl hover:shadow-teal-500/30' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}`} data-testid="place-order-btn">
                 {loading && <Loader2 className="w-5 h-5 animate-spin mr-2 inline" />}
                 {loading ? 'Оформление...' : mixedMode ? 'Оформить заказ' : payWithDeferral ? 'Оформить в отсрочку' : payWithBalance ? 'Оплатить с баланса' : (paymentMethod === 'crypto' && !payLater) ? 'Перейти к оплате' : 'Оформить заказ'}
               </Button>
@@ -921,8 +950,8 @@ export default function CartPage() {
             Укажите желаемый процент скидки на всю корзину. Администратор рассмотрит запрос и подтвердит свой вариант — скидка сразу применится к вашей корзине.
           </DialogDescription>
           <div className="mt-2">
-            <Label className="text-xs font-semibold text-slate-500">Желаемая скидка, %</Label>
-            <Input type="number" min="1" max="90" value={cdPercent} onChange={(e) => setCdPercent(e.target.value)} placeholder="например, 10" className="mt-1" data-testid="cart-discount-percent-input" />
+            <Label className="text-xs font-semibold text-slate-500">Желаемая скидка, от 1 до {cartDiscountLimit}%</Label>
+            <Input type="number" min="1" max={cartDiscountLimit} value={cdPercent} onChange={(e) => setCdPercent(e.target.value)} placeholder={String(Math.min(10, cartDiscountLimit))} className="mt-1" data-testid="cart-discount-percent-input" />
           </div>
           <div className="flex gap-2 mt-4">
             <Button onClick={submitCartDiscount} disabled={cdBusy} className="flex-1 bg-teal-500 hover:bg-teal-600 text-white" data-testid="cart-discount-submit-btn">

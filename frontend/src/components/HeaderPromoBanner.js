@@ -1,379 +1,148 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import axios from 'axios';
-import { X, Sparkles } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { useTheme } from '../context/ThemeContext';
+import { ArrowRight, Sparkles, X } from 'lucide-react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const DISMISSED_AT = 'avopt-promo-dismissed-at';
+const DEFAULT_MINUTES = 1440;
+const MAX_TIMEOUT = 2_147_483_647;
 
-// Floating version for below header
-export const FloatingPromoBanner = () => {
+function readDismissedAt() {
+  try {
+    return Number(window.localStorage.getItem(DISMISSED_AT)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function getTextColor(background) {
+  const channels = background.slice(1).match(/../g).map(hex => {
+    const value = parseInt(hex, 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  const [red, green, blue] = channels;
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.179 ? '#000000' : '#ffffff';
+}
+
+export function HeaderPromoBanner() {
   const [banner, setBanner] = useState(null);
-  const [isExpanded, setIsExpanded] = useState(true);
-  const { isDark } = useTheme();
+  const [dismissedAt, setDismissedAt] = useState(readDismissedAt);
+  const [now, setNow] = useState(Date.now);
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
-    fetchBanner();
-    const collapsed = sessionStorage.getItem('promo_banner_collapsed');
-    if (collapsed === 'true') {
-      setIsExpanded(false);
-    }
+    const controller = new AbortController();
+    const loadBanner = () => {
+      axios.get(`${API}/promo-banner`, { signal: controller.signal })
+        .then(({ data }) => setBanner(data))
+        .catch(() => {});
+    };
+
+    loadBanner();
+    window.addEventListener('focus', loadBanner);
+    return () => {
+      controller.abort();
+      window.removeEventListener('focus', loadBanner);
+    };
   }, []);
-
-  const fetchBanner = async () => {
-    try {
-      const res = await axios.get(`${API}/promo-banner`);
-      setBanner(res.data);
-    } catch (err) {
-      console.error('Failed to fetch promo banner', err);
-    }
-  };
-
-  const handleCollapse = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsExpanded(false);
-    sessionStorage.setItem('promo_banner_collapsed', 'true');
-  };
-
-  const handleExpand = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsExpanded(true);
-    sessionStorage.setItem('promo_banner_collapsed', 'false');
-  };
-
-  if (!banner || !banner.enabled) {
-    return null;
-  }
-
-  const bgColor = banner.bg_color || (isDark ? '#f97316' : '#10b981');
-
-  return (
-    <>
-      {/* on phones the floating banner would cover the page heading — reserve its height */}
-      {isExpanded && <div className="md:hidden h-16" aria-hidden="true" />}
-      {/* Expanded banner - centered */}
-      <AnimatePresence mode="wait">
-        {isExpanded && (
-          <motion.div 
-            className="fixed top-20 left-0 right-0 z-40 flex justify-center pointer-events-none px-3"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-          >
-            <motion.div 
-              className="flex items-center gap-2 sm:gap-3 pl-4 pr-2.5 sm:pl-5 sm:pr-3 py-2.5 sm:py-3 rounded-full text-white text-sm sm:text-lg font-medium whitespace-normal sm:whitespace-nowrap shadow-xl pointer-events-auto max-w-[calc(100vw-1.5rem)]"
-              style={{ 
-                backgroundColor: bgColor,
-                boxShadow: `0 8px 25px ${bgColor}50`
-              }}
-              data-testid="promo-banner"
-              initial={{ 
-                scale: 0.3, 
-                y: -10,
-                x: 'calc(50vw - 50%)',
-                opacity: 0,
-                filter: 'blur(10px)'
-              }}
-              animate={{ 
-                scale: 1, 
-                y: 0,
-                x: 0,
-                opacity: 1,
-                filter: 'blur(0px)',
-                transition: {
-                  type: "spring",
-                  stiffness: 300,
-                  damping: 25,
-                  mass: 0.8,
-                  opacity: { duration: 0.25 },
-                  filter: { duration: 0.3 }
-                }
-              }}
-              exit={{ 
-                scale: 0.2,
-                y: -5,
-                x: 'calc(50vw - 40px)',
-                opacity: 0,
-                filter: 'blur(8px)',
-                transition: {
-                  type: "spring",
-                  stiffness: 400,
-                  damping: 30,
-                  opacity: { duration: 0.25, delay: 0.1 },
-                  filter: { duration: 0.3 }
-                }
-              }}
-            >
-              {/* Sparkle icon */}
-              <motion.div
-                animate={{ rotate: [0, 15, -15, 0] }}
-                transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
-              >
-                <Sparkles className="w-6 h-6" />
-              </motion.div>
-              
-              {/* Banner text - clickable if link exists */}
-              {banner.link ? (
-                <a 
-                  href={banner.link}
-                  className="tracking-wide"
-                  onClick={(e) => { e.stopPropagation(); setIsExpanded(false); sessionStorage.setItem('promo_banner_collapsed', 'true'); }}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {banner.text}
-                </a>
-              ) : (
-                <span className="tracking-wide">{banner.text}</span>
-              )}
-              
-              {/* Close button */}
-              <motion.button 
-                onClick={handleCollapse}
-                className="ml-1 p-2 hover:bg-white/20 rounded-full transition-colors flex-shrink-0"
-                whileHover={{ scale: 1.1, rotate: 90 }}
-                whileTap={{ scale: 0.9 }}
-                data-testid="promo-banner-close"
-              >
-                <X className="w-5 h-5" />
-              </motion.button>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Collapsed button - right corner */}
-      <AnimatePresence mode="wait">
-        {!isExpanded && (
-          <motion.div
-            className="fixed top-20 right-4 z-40"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-          >
-            <motion.button
-              className="flex items-center justify-center w-[60px] h-[60px] rounded-full text-white shadow-xl hover:shadow-2xl"
-              style={{ 
-                backgroundColor: bgColor,
-                boxShadow: `0 8px 25px ${bgColor}50`
-              }}
-              initial={{ 
-                scale: 0.2, 
-                x: '-calc(50vw - 60px)',
-                opacity: 0,
-                filter: 'blur(8px)'
-              }}
-              animate={{ 
-                scale: 1, 
-                x: 0,
-                opacity: 1,
-                filter: 'blur(0px)',
-                transition: {
-                  type: "spring",
-                  stiffness: 350,
-                  damping: 22,
-                  mass: 0.6,
-                  delay: 0.15,
-                  opacity: { duration: 0.3, delay: 0.1 },
-                  filter: { duration: 0.35, delay: 0.1 }
-                }
-              }}
-              exit={{ 
-                scale: 0.3,
-                x: '-calc(50vw - 60px)',
-                opacity: 0,
-                filter: 'blur(6px)',
-                transition: {
-                  type: "spring",
-                  stiffness: 400,
-                  damping: 28,
-                  opacity: { duration: 0.2 },
-                  filter: { duration: 0.25 }
-                }
-              }}
-              onClick={handleExpand}
-              whileHover={{ 
-                scale: 1.12,
-                transition: { type: "spring", stiffness: 400, damping: 15 }
-              }}
-              whileTap={{ scale: 0.92 }}
-              data-testid="promo-banner-collapsed"
-            >
-              <motion.div
-                animate={{ rotate: [0, 360] }}
-                transition={{ duration: 4, repeat: Infinity, ease: "linear" }}
-              >
-                <Sparkles className="w-6 h-6" />
-              </motion.div>
-            </motion.button>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </>
-  );
-};
-
-// Original inline version (kept for backward compatibility)
-export const HeaderPromoBanner = () => {
-  const [banner, setBanner] = useState(null);
-  const [isExpanded, setIsExpanded] = useState(true);
-  const { isDark } = useTheme();
 
   useEffect(() => {
-    fetchBanner();
-    const collapsed = sessionStorage.getItem('promo_banner_collapsed');
-    if (collapsed === 'true') {
-      setIsExpanded(false);
-    }
+    const syncDismissal = (event) => {
+      if (event.key === DISMISSED_AT || event.key === null) {
+        setDismissedAt(readDismissedAt());
+        setNow(Date.now());
+      }
+    };
+    window.addEventListener('storage', syncDismissal);
+    return () => window.removeEventListener('storage', syncDismissal);
   }, []);
 
-  const fetchBanner = async () => {
+  const minutes = Number(banner?.repeat_interval_minutes);
+  const interval = Number.isSafeInteger(minutes) && minutes > 0 ? minutes : DEFAULT_MINUTES;
+  const showAfter = dismissedAt + interval * 60_000;
+  const isHidden = dismissedAt > 0 && now < showAfter;
+
+  useEffect(() => {
+    if (!isHidden) return;
+    let timer;
+    const schedule = () => {
+      const remaining = showAfter - Date.now();
+      if (remaining <= 0) {
+        setNow(Date.now());
+        return;
+      }
+      timer = window.setTimeout(schedule, Math.min(remaining, MAX_TIMEOUT));
+    };
+    schedule();
+    return () => window.clearTimeout(timer);
+  }, [isHidden, showAfter]);
+
+  const dismiss = () => {
+    const timestamp = Date.now();
+    setNow(timestamp);
+    setDismissedAt(timestamp);
     try {
-      const res = await axios.get(`${API}/promo-banner`);
-      setBanner(res.data);
-    } catch (err) {
-      console.error('Failed to fetch promo banner', err);
+      window.localStorage.setItem(DISMISSED_AT, String(timestamp));
+    } catch {
+      // Keep the reminder dismissed in this tab if persistent storage is unavailable.
     }
   };
 
-  const handleCollapse = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsExpanded(false);
-    sessionStorage.setItem('promo_banner_collapsed', 'true');
-  };
-
-  const handleExpand = (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsExpanded(true);
-    sessionStorage.setItem('promo_banner_collapsed', 'false');
-  };
-
-  if (!banner || !banner.enabled) {
-    return null;
-  }
-
-  const bgColor = banner.bg_color || (isDark ? '#f97316' : '#10b981');
-
-  return (
-    <div className="flex items-center ml-4">
-      <AnimatePresence mode="wait" initial={false}>
-        {isExpanded ? (
-          <motion.div
-            key="expanded"
-            initial={{ width: 0, opacity: 0, x: -20 }}
-            animate={{ 
-              width: 'auto', 
-              opacity: 1, 
-              x: 0,
-              transition: {
-                width: { duration: 0.4, ease: [0.25, 0.46, 0.45, 0.94] },
-                opacity: { duration: 0.3, delay: 0.1 },
-                x: { duration: 0.4, ease: [0.25, 0.46, 0.45, 0.94] }
-              }
-            }}
-            exit={{ 
-              width: 0, 
-              opacity: 0, 
-              x: -20,
-              transition: {
-                width: { duration: 0.3, ease: [0.25, 0.46, 0.45, 0.94] },
-                opacity: { duration: 0.2 },
-                x: { duration: 0.3 }
-              }
-            }}
-            className="overflow-hidden"
-          >
-            <motion.div 
-              className="flex items-center gap-3 pl-5 pr-3 py-3 rounded-full text-white text-lg font-medium whitespace-nowrap shadow-lg"
-              style={{ 
-                backgroundColor: bgColor,
-                boxShadow: `0 4px 15px ${bgColor}40`
-              }}
-              data-testid="promo-banner"
-              initial={{ scale: 0.9 }}
-              animate={{ scale: 1 }}
-              transition={{ duration: 0.2, delay: 0.2 }}
-            >
-              {/* Sparkle icon */}
-              <motion.div
-                animate={{ rotate: [0, 15, -15, 0] }}
-                transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
-              >
-                <Sparkles className="w-6 h-6" />
-              </motion.div>
-              
-              {/* Banner text - clickable if link exists */}
-              {banner.link ? (
-                <a 
-                  href={banner.link}
-                  className="tracking-wide"
-                  onClick={(e) => { e.stopPropagation(); setIsExpanded(false); sessionStorage.setItem('promo_banner_collapsed', 'true'); }}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {banner.text}
-                </a>
-              ) : (
-                <span className="tracking-wide">{banner.text}</span>
-              )}
-              
-              {/* Close button */}
-              <motion.button 
-                onClick={handleCollapse}
-                className="ml-1 p-1 hover:bg-white/20 rounded-full transition-colors"
-                whileHover={{ scale: 1.1, rotate: 90 }}
-                whileTap={{ scale: 0.9 }}
-                data-testid="promo-banner-close"
-              >
-                <X className="w-5 h-5" />
-              </motion.button>
-            </motion.div>
-          </motion.div>
-        ) : (
-          <motion.button
-            key="collapsed"
-            initial={{ scale: 0, opacity: 0, rotate: -180 }}
-            animate={{ 
-              scale: 1, 
-              opacity: 1, 
-              rotate: 0,
-              transition: {
-                type: "spring",
-                stiffness: 200,
-                damping: 15
-              }
-            }}
-            exit={{ 
-              scale: 0, 
-              opacity: 0,
-              rotate: 180,
-              transition: { duration: 0.2 }
-            }}
-            onClick={handleExpand}
-            className="flex items-center justify-center w-14 h-14 rounded-full text-white shadow-lg hover:shadow-xl transition-shadow"
-            style={{ 
-              backgroundColor: bgColor,
-              boxShadow: `0 4px 15px ${bgColor}40`
-            }}
-            whileHover={{ scale: 1.15 }}
-            whileTap={{ scale: 0.95 }}
-            data-testid="promo-banner-collapsed"
-          >
-            <motion.div
-              animate={{ rotate: [0, 360] }}
-              transition={{ duration: 3, repeat: Infinity, ease: "linear" }}
-            >
-              <Sparkles className="w-6 h-6" />
-            </motion.div>
-          </motion.button>
-        )}
-      </AnimatePresence>
-    </div>
+  const visible = Boolean(banner?.enabled && banner.text?.trim() && !isHidden);
+  const color = /^#[\da-f]{6}$/i.test(banner?.bg_color) ? banner.bg_color : '#e8f7f0';
+  const mint = color.toLowerCase() === '#e8f7f0';
+  const textColor = mint ? '#173b32' : getTextColor(color);
+  const accent = mint ? '#08775f' : textColor;
+  const height = Math.max(30, Number(banner?.height) || 40);
+  const image = banner?.image && (
+    <img src={banner.image} alt="" className="max-w-20 shrink-0 object-contain sm:max-w-32" style={{ maxHeight: height - 8 }} />
   );
-};
+  return (
+    <AnimatePresence>
+      {visible && (
+        <motion.aside
+          key="site-promo"
+          aria-label="Акции и новости"
+          data-testid="promo-banner"
+          initial={{ height: 0, opacity: 0 }}
+          animate={{ height: 'auto', opacity: 1 }}
+          exit={{ height: 0, opacity: 0 }}
+          transition={{ duration: reduceMotion ? 0 : 0.28, ease: 'easeInOut' }}
+          className="shrink-0 overflow-hidden"
+          style={{ backgroundColor: color, color: textColor }}
+        >
+          <div className="relative mx-auto flex max-w-7xl items-center justify-center pl-4 pr-12 sm:px-16" style={{ minHeight: height }}>
+            <div className="flex min-w-0 flex-wrap items-center justify-center gap-x-3 gap-y-1 py-2 text-center text-sm leading-snug sm:gap-x-4">
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-current/15 px-2.5 py-0.5 text-xs font-semibold" style={{ color: accent }}>
+                <Sparkles aria-hidden="true" className="h-3.5 w-3.5" />
+                Новости AVOPT
+              </span>
+              {banner.image_position !== 'right' && image}
+              <span className="min-w-0 break-words font-medium">{banner.text}</span>
+              {banner.image_position === 'right' && image}
+              {banner.link && (
+                <a
+                  href={banner.link}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-sm font-semibold underline-offset-4 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+                  style={{ color: accent }}
+                >
+                  Подробнее <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" />
+                </a>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={dismiss}
+              aria-label="Закрыть объявление"
+              className="absolute right-2 grid h-8 w-8 place-items-center rounded-md hover:bg-black/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-current sm:right-4"
+              data-testid="promo-banner-close"
+            >
+              <X aria-hidden="true" className="h-4 w-4" />
+            </button>
+          </div>
+        </motion.aside>
+      )}
+    </AnimatePresence>
+  );
+}

@@ -38,6 +38,11 @@ FEATURES = {
 FEATURE_SETTINGS_KEY = "feature_settings"
 GARAGE_TYPES = ("truck", "trailer", "car", "special")
 SETTINGS_DEFAULTS = {
+    "catalog_ui": {"show_popular": True, "show_new": True, "show_discounts": True, "search_min_chars": 2, "search_limit": 8},
+    "price_requests": {"photo_mode": "optional", "instructions": "Если вы нашли товар дешевле чем у нас, просто пришлите нам скриншот или накладную с артикулом и ценой товара. Мы рассмотрим ваш случай и сделаем для вас индивидуальную цену."},
+    "cart_discounts": {"max_requested_percent": 90},
+    "ai_assistant": {"example_queries": "Нужен топливный фильтр на DAF XF 105\nЧто есть из датчиков давления BOSCH?\nПодберите масляный фильтр, машина MAN TGA", "show_handoff": True, "show_add_to_cart": True},
+    "admin_carts": {"editing_enabled": True},
     "garage": {"max_vehicles": 0, "allowed_types": ["truck", "trailer"], "checkout_mode": "optional"},
     "chat": {
         "title": "Онлайн-чат", "subtitle": "Поддержка avopt.store",
@@ -125,14 +130,31 @@ def is_on(key: str, user: dict = None) -> bool:
     return True
 
 
-def blocked_feature(path: str, method: str):
-    """Feature key that blocks this client write request, if any."""
+def write_feature(path: str, method: str):
     if method in ("GET", "HEAD", "OPTIONS") or path.startswith("/api/admin"):
         return None
     for key, prefixes in FEATURES.items():
-        if not is_on(key) and any(path == p or path.startswith(p + "/") for p in prefixes):
+        if any(path == p or path.startswith(p + "/") for p in prefixes):
             return key
     return None
+
+
+def blocked_feature(path: str, method: str):
+    key = write_feature(path, method)
+    return key if key and not is_on(key) else None
+
+
+async def write_allowed(request):
+    key = write_feature(request.url.path, request.method)
+    if not key:
+        return True
+    if not is_on(key):
+        return False
+    if _cache["flags"].get(key, {}).get("audience", "all") == "all":
+        return True
+    from database import optional_store_user
+    actor = await optional_store_user(request)
+    return bool(actor) and is_on(key, actor)
 
 
 @router.get("/features")
@@ -150,7 +172,9 @@ async def update_feature(key: str, data: dict, user=Depends(get_current_user)):
     before = dict(flags[key])
     after = dict(before)
     if "enabled" in data:
-        after["enabled"] = bool(data["enabled"])
+        if not isinstance(data["enabled"], bool):
+            raise HTTPException(422, "Проверьте доступность функции")
+        after["enabled"] = data["enabled"]
     if "audience" in data:
         if data["audience"] not in AUDIENCES:
             raise HTTPException(status_code=400, detail="Некорректная аудитория")
@@ -180,7 +204,18 @@ async def update_feature_settings(key: str, data: dict, user=Depends(get_current
         raise HTTPException(status_code=403, detail="Admin access required")
     if key not in SETTINGS_DEFAULTS:
         raise HTTPException(status_code=404, detail="У этой функции нет параметров")
-    value = _clean_settings(key, data)
+    await refresh_features(force=True)
+    for name, value in data.items():
+        default = SETTINGS_DEFAULTS[key].get(name)
+        if default is None or type(value) != type(default):
+            raise HTTPException(422, "Проверьте значение параметра")
+    ranges = {"search_min_chars": (1, 5), "search_limit": (1, 20), "max_requested_percent": (1, 90)}
+    for field, (low, high) in ranges.items():
+        if field in data and not low <= data[field] <= high:
+            raise HTTPException(422, "Проверьте диапазон параметра")
+    if "photo_mode" in data and data["photo_mode"] not in ("optional", "required", "off"):
+        raise HTTPException(422, "Проверьте режим фотографий")
+    value = _clean_settings(key, {**fsettings(key), **data})
     await db.settings.update_one(
         {"key": FEATURE_SETTINGS_KEY}, {"$set": {"key": FEATURE_SETTINGS_KEY, f"value.{key}": value}}, upsert=True
     )

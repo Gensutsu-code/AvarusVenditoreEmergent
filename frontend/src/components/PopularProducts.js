@@ -17,7 +17,7 @@ const getVisibleCount = (w) => {
   return 6;                // desktop
 };
 
-export const PopularProducts = () => {
+export const PopularProducts = ({ loginRequired = false, embedded = false }) => {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [rawIndex, setRawIndex] = useState(0);
@@ -84,6 +84,7 @@ export const PopularProducts = () => {
   // Infinite loop: when rawIndex crosses [0, N) bounds, after the animation completes,
   // instantly jump (no animation) to the equivalent position inside [0, N).
   const N = products.length;
+  const canScroll = N > visible;
   useEffect(() => {
     if (N === 0) return undefined;
     if (rawIndex >= N || rawIndex < 0) {
@@ -124,10 +125,13 @@ export const PopularProducts = () => {
     return () => clearInterval(t);
   }, [N, isPaused, visible]);
 
+  const sectionClass = embedded ? "pt-2 pb-0" : "py-12";
+  const containerClass = embedded ? "" : "max-w-7xl mx-auto px-4 sm:px-6 lg:px-8";
+
   if (loading) {
     return (
-      <div className="py-12">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className={sectionClass}>
+        <div className={containerClass}>
           <div className="animate-pulse">
             <div className="h-8 w-48 bg-slate-200 mb-6 rounded-xl"></div>
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
@@ -144,10 +148,10 @@ export const PopularProducts = () => {
   if (products.length === 0) return null;
 
   return (
-    <div className="py-12" data-testid="popular-products">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div className={sectionClass} data-testid="popular-products">
+      <div className={containerClass}>
         <motion.div 
-          className="flex items-center justify-between mb-8"
+          className={`flex items-center justify-between gap-3 ${embedded ? "mb-3" : "mb-8"}`}
           initial={{ opacity: 0, y: 20 }}
           whileInView={{ opacity: 1, y: 0 }}
           viewport={{ once: true }}
@@ -162,7 +166,7 @@ export const PopularProducts = () => {
             </h2>
           </div>
           <Link 
-            to="/catalog?category=assortment"
+            to={loginRequired ? "/login" : "/catalog?category=assortment"}
             className="text-teal-600 hover:text-teal-700 font-semibold text-base sm:text-xl md:text-2xl flex items-center gap-1.5 sm:gap-2 transition-colors whitespace-nowrap"
             data-testid="all-products-link"
           >
@@ -176,11 +180,11 @@ export const PopularProducts = () => {
           const cardPx = viewportW > 0 ? viewportW / visible : 0;
           // Extended list: append first `visible` cards to end (for forward wrap continuity)
           // and prepend last `visible` cards to start (for backward wrap continuity)
-          const head = products.slice(-visible);
-          const tail = products.slice(0, visible);
+          const head = canScroll ? products.slice(-visible) : [];
+          const tail = canScroll ? products.slice(0, visible) : [];
           const extended = [...head, ...products, ...tail];
           // rawIndex 0..N-1 maps to "middle" segment. Add `visible` offset to skip the head.
-          const translateX = -(rawIndex + visible) * cardPx;
+          const translateX = canScroll ? -(rawIndex + head.length) * cardPx : 0;
 
           return (
             <div
@@ -191,7 +195,7 @@ export const PopularProducts = () => {
               onTouchStart={() => setIsPaused(true)}
               onTouchEnd={() => setIsPaused(false)}
             >
-              <div ref={viewportRef} className="overflow-hidden py-3">
+              <div ref={viewportRef} className={`overflow-hidden py-3 ${embedded ? "-mx-2" : ""}`}>
                 <motion.div
                   className="flex"
                   animate={{ x: translateX }}
@@ -204,15 +208,16 @@ export const PopularProducts = () => {
                       style={{ width: cardPx ? `${cardPx}px` : `${100 / visible}%` }}
                     >
                       <Link
-                        to={`/product/${product.id}`}
-                        className="group block"
+                        to={loginRequired ? "/login" : `/product/${product.id}`}
+                        className={`group block ${embedded ? "h-full" : ""}`}
                         data-testid={`popular-product-${product.id}`}
                       >
-                        <div className="glass-card overflow-hidden hover:border-teal-400/50 hover:-translate-y-1 transition-transform duration-300">
+                        <div className={`glass-card overflow-hidden hover:border-teal-400/50 hover:-translate-y-1 transition-transform duration-300 ${embedded ? "h-full" : ""}`}>
                           {/* Image */}
                           <div className="aspect-square bg-slate-100 overflow-hidden relative">
                             {product.image_url ? (
                               <img
+                                loading={loginRequired ? "lazy" : undefined}
                                 src={product.image_url}
                                 alt={product.name}
                                 className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
@@ -223,27 +228,29 @@ export const PopularProducts = () => {
                               </div>
                             )}
                             <div className="absolute inset-0 bg-gradient-to-t from-white/80 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-                            <motion.div
-                              className="absolute bottom-2 right-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-300"
-                              whileHover={{ scale: 1.1 }}
-                              whileTap={{ scale: 0.9 }}
-                            >
-                              <Button
-                                size="sm"
-                                onClick={(e) => handleAddToCart(e, product)}
-                                disabled={!isProductAvailable(product)}
-                                className="bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 p-2 h-9 w-9 rounded-xl shadow-lg shadow-teal-500/30"
-                                data-testid={`add-popular-${product.id}`}
+                            {!loginRequired && (
+                              <motion.div
+                                className="absolute bottom-2 right-2 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-300"
+                                whileHover={{ scale: 1.1 }}
+                                whileTap={{ scale: 0.9 }}
                               >
-                                <ShoppingCart className="w-4 h-4" />
-                              </Button>
-                            </motion.div>
+                                <Button
+                                  size="sm"
+                                  onClick={(e) => handleAddToCart(e, product)}
+                                  disabled={!isProductAvailable(product)}
+                                  className="bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 p-2 h-9 w-9 rounded-xl shadow-lg shadow-teal-500/30"
+                                  data-testid={`add-popular-${product.id}`}
+                                >
+                                  <ShoppingCart className="w-4 h-4" />
+                                </Button>
+                              </motion.div>
+                            )}
                           </div>
 
                           {/* Info */}
                           <div className="p-3">
-                            {product.manufacturer && (
-                              <p className="text-xs font-bold text-teal-600 mb-0.5">{product.manufacturer}</p>
+                            {(product.manufacturer || embedded) && (
+                              <p className="text-xs font-bold text-teal-600 mb-0.5 truncate">{product.manufacturer || " "}</p>
                             )}
                             <p className="text-[10px] font-mono font-semibold text-slate-500 mb-1">Арт: {product.article}</p>
                             <h3 className="text-sm font-medium text-slate-800 line-clamp-2 mb-2 min-h-[40px] group-hover:text-teal-600 transition-colors">
@@ -266,7 +273,7 @@ export const PopularProducts = () => {
               </div>
 
               {/* Arrows — show only if more products than visible */}
-              {N > visible && (
+              {canScroll && (
                 <>
                   <button
                     type="button"

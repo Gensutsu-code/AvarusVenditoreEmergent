@@ -8,7 +8,7 @@ import { RewardPreviewBar } from './RewardPreviewBar';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
-const formatPrice = (price) => new Intl.NumberFormat('ru-RU').format(Math.round(price));
+const formatPrice = (price) => new Intl.NumberFormat('ru-RU').format(price);
 
 export const MiniCart = () => {
   const { cart, cartCount, cartTotal, removeFromCart } = useCart();

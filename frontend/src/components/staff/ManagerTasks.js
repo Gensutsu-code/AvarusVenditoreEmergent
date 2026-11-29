@@ -4,16 +4,23 @@ import { toast } from 'sonner';
 import { Plus, Trash2, CalendarClock } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
+import { managerDay } from '../../lib/managerToday';
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const API = `${process.env.REACT_APP_BACKEND_URL || ''}/api`;
 const err = (e) => { const d = e.response?.data?.detail; toast.error(typeof d === 'string' ? d : 'Проверьте заполнение полей'); };
 const empty = { text: '', due_date: '', client_id: '' };
 const sel = 'h-10 rounded-md border border-slate-200 bg-white px-3 text-sm focus:outline-none focus:border-teal-400';
 
 // Manager's own to-do list: call back, send an invoice... optionally tied to a client and a date
-export const ManagerTasksTab = ({ clients, onChanged }) => {
+export const ManagerTasksTab = ({ clients, onChanged, selectedId }) => {
   const [tasks, setTasks] = useState(null);
   const [form, setForm] = useState(empty);
+  const today = managerDay();
+  const focusLinkedTask = useCallback(row => {
+    if (!row) return;
+    row.focus({ preventScroll: true });
+    row.scrollIntoView?.({ block: 'nearest' });
+  }, []);
 
   const load = useCallback(() => axios.get(`${API}/manager/tasks`).then((r) => { setTasks(r.data); onChanged?.(r.data); }).catch(err), [onChanged]);
   useEffect(() => { load(); }, [load]);
@@ -40,17 +47,23 @@ export const ManagerTasksTab = ({ clients, onChanged }) => {
       {tasks && tasks.length === 0 && <div className="rounded-xl border border-dashed border-slate-300 p-12 text-center text-slate-400" data-testid="manager-tasks-empty">Задач пока нет</div>}
       {tasks && tasks.length > 0 && (
         <div className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
-          {tasks.map((t) => (
-            <div key={t.id} className="flex items-center gap-3 px-4 py-3" data-testid={`manager-task-${t.id}`}>
-              <input type="checkbox" checked={t.done} onChange={() => toggle(t)} className="w-4 h-4 accent-teal-500" data-testid={`manager-task-done-${t.id}`} />
-              <div className="min-w-0 flex-1">
-                <p className={`text-sm ${t.done ? 'line-through text-slate-400' : 'text-slate-800'}`}>{t.text}</p>
-                {t.client_name && <p className="text-xs text-slate-400">{t.client_name}</p>}
+          {tasks.map(t => {
+            const selected = t.id === selectedId;
+            const overdue = !t.done && t.due_date && t.due_date < today;
+            return (
+              <div key={t.id} ref={selected ? focusLinkedTask : null} tabIndex={selected ? -1 : undefined}
+                className={`flex scroll-mt-20 items-center gap-3 px-4 py-3 ${selected ? 'bg-teal-50 ring-2 ring-inset ring-teal-500' : ''}`}
+                data-testid={`manager-task-${t.id}`}>
+                <input type="checkbox" checked={t.done} onChange={() => toggle(t)} className="w-4 h-4 accent-teal-500" data-testid={`manager-task-done-${t.id}`} />
+                <div className="min-w-0 flex-1">
+                  <p className={`text-sm ${t.done ? 'line-through text-slate-400' : 'text-slate-800'}`}>{t.text}</p>
+                  {t.client_name && <p className="text-xs text-slate-400">{t.client_name}</p>}
+                </div>
+                {t.due_date && <span className={`text-xs flex items-center gap-1 whitespace-nowrap ${overdue ? 'font-bold text-rose-600' : 'text-slate-500'}`} data-testid={`manager-task-due-${t.id}`}><CalendarClock className="w-3.5 h-3.5" />{t.due_date.split('-').reverse().join('.')}{overdue ? ' · просрочено' : ''}</span>}
+                <button type="button" onClick={() => remove(t)} className="p-1 text-slate-300 hover:text-rose-500 transition-colors duration-200" title="Удалить" data-testid={`manager-task-delete-${t.id}`}><Trash2 className="w-4 h-4" /></button>
               </div>
-              {t.due_date && <span className={`text-xs flex items-center gap-1 whitespace-nowrap ${t.overdue ? 'font-bold text-rose-600' : 'text-slate-500'}`} data-testid={`manager-task-due-${t.id}`}><CalendarClock className="w-3.5 h-3.5" />{t.due_date.split('-').reverse().join('.')}{t.overdue ? ' · просрочено' : ''}</span>}
-              <button type="button" onClick={() => remove(t)} className="p-1 text-slate-300 hover:text-rose-500 transition-colors duration-200" title="Удалить" data-testid={`manager-task-delete-${t.id}`}><Trash2 className="w-4 h-4" /></button>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

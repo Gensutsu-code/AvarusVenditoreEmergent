@@ -93,7 +93,8 @@ async def notify_admin(notif_type: str, title: str, message: str, link: str = No
     await db.notifications.insert_one(notification)
     
     # Forward to Telegram
-    await _send_telegram_admin_notification(title, message)
+    from purchase_transaction import after_purchase
+    await after_purchase(_send_telegram_admin_notification, title, message)
 
 
 async def notify_all_users(notif_type: str, title: str, message: str, link: str = None):
@@ -135,6 +136,12 @@ async def notify_favorites_change(product_id: str, before: dict, after: dict):
     if not events:
         return
     holders = await db.favorites.find({"items": product_id}, {"_id": 0, "user_id": 1}).to_list(5000)
+    private_ids = set()
+    if any(event[0] == "Цена снизилась" for event in events):
+        ids = [h["user_id"] for h in holders]
+        private_ids = {m["_id"] async for m in db.partner_members.find({"_id":{"$in":ids},"partner_enabled":True},{"_id":1})}
     for h in holders:
         for title, message in events:
+            if title == "Цена снизилась" and h["user_id"] in private_ids:
+                message = f"Изменилась цена товара «{after.get('name')}». Актуальная цена в карточке товара."
             await notify_user(h["user_id"], "favorites", title, message, f"/product/{product_id}")

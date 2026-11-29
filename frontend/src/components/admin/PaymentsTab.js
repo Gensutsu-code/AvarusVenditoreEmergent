@@ -7,7 +7,6 @@ import { Switch } from '../../components/ui/switch';
 import { motion } from 'framer-motion';
 import CryptoSettingsTab from './CryptoSettingsTab';
 import CardPaymentSettings from './CardPaymentSettings';
-import { BalanceTopups } from './BalanceTopups';
 
 // Sub-tab component for Payments section
 export const PaymentsTab = ({
@@ -251,7 +250,7 @@ export const PaymentsTab = ({
           <Button onClick={handleSavePrepaymentSettings} className={`${isDark ? 'bg-teal-500/90 hover:bg-teal-500' : 'bg-teal-500 hover:bg-teal-600'} text-white`}>
             Сохранить настройки предоплаты
           </Button>
-          <BalanceTopups isDark={isDark} />
+
         </motion.div>
       )}
 

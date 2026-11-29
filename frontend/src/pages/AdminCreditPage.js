@@ -1,9 +1,9 @@
-import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { useLive } from '../lib/live';
 import { motion } from 'framer-motion';
-import { CreditCard, Clock, CheckCircle, AlertTriangle, Check, X, Wallet, Users, Loader2, Pencil, Send } from 'lucide-react';
+import { Clock, CheckCircle, AlertTriangle, Check, X, Loader2, Pencil, Send } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../components/ui/dialog';
@@ -28,9 +28,19 @@ const TABS = [
 export default function AdminCreditPage() {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
-  const [tab, setTab] = useState('requests');
+  const [params, setParams] = useSearchParams();
+  const requestedClient = params.get('client');
+  const handledClient = useRef(null);
+  const tab = TABS.find(item => item.id === params.get('view'))?.id || 'requests';
+  const setTab = value => {
+    const next = new URLSearchParams(params);
+    next.set('view', value);
+    next.delete('client');
+    setParams(next);
+  };
   const [requests, setRequests] = useState([]);
   const [accounts, setAccounts] = useState([]);
+  const [clients, setClients] = useState([]);
   const [deferrals, setDeferrals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [approveModal, setApproveModal] = useState(null); // { request }
@@ -60,6 +70,15 @@ export default function AdminCreditPage() {
   }, [user, authLoading, navigate]);
   useLive(fetchAll, 10000, user?.role === 'admin');
 
+  useEffect(() => {
+    if (tab !== 'accounts' || user?.role !== 'admin') return;
+    let current = true;
+    axios.get(API + '/admin/users').then(({ data }) => {
+      if (current) setClients(data.filter(c => !['admin', 'manager'].includes(c.role)));
+    }).catch(() => toast.error('Не удалось загрузить список клиентов'));
+    return () => { current = false; };
+  }, [tab, user?.role]);
+
   const openApprove = (request) => {
     setApproveModal({ request });
     setLimit(String(request.requested_limit || ''));
@@ -67,11 +86,22 @@ export default function AdminCreditPage() {
     setRespMsg('');
   };
 
-  const openLimit = (account) => {
-    setLimitModal({ account });
+  const openLimit = (account, initial = false) => {
+    setLimitModal({ account, initial });
     setLimit(String(account.credit_limit || ''));
     setTerm(String(account.credit_term_days || 30));
   };
+
+  useEffect(() => {
+    if (!requestedClient) { handledClient.current = null; return; }
+    if (loading || tab !== 'accounts' || handledClient.current === requestedClient) return;
+    const approved = accounts.find(row => row.id === requestedClient);
+    const target = approved || clients.find(row => row.id === requestedClient);
+    if (target) {
+      handledClient.current = requestedClient;
+      openLimit(target, !approved);
+    }
+  }, [requestedClient, loading, tab, accounts, clients]);
 
   const submitApprove = async () => {
     const val = Number(limit);
@@ -109,7 +139,8 @@ export default function AdminCreditPage() {
 
   const submitLimit = async () => {
     const val = Number(limit);
-    if (val < 0 || isNaN(val)) { toast.error('Некорректный лимит'); return; }
+    if (!limit.trim() || !Number.isFinite(val) || val < 0 || (limitModal.initial && val === 0)) { toast.error('Укажите допустимую сумму лимита'); return; }
+    if (!Number.isInteger(Number(term)) || Number(term) < 1) { toast.error('Укажите срок оплаты в днях'); return; }
     setSubmitting(true);
     try {
       await axios.put(`${API}/admin/credit/${limitModal.account.id}/set-limit`, {
@@ -130,39 +161,14 @@ export default function AdminCreditPage() {
 
   if (!user || user.role !== 'admin') return null;
 
+  const existingLimits = new Set(accounts.map(a => a.id));
   const pendingReqs = requests.filter(r => r.status === 'pending');
   const unpaidDef = deferrals.filter(d => d.status === 'unpaid');
-  const totalDebt = unpaidDef.reduce((s, d) => s + (d.amount || 0), 0);
+
 
   return (
-    <div className="min-h-screen bg-slate-50" data-testid="admin-credit-page">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="flex items-center gap-4 mb-8">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-violet-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-violet-500/30">
-            <CreditCard className="w-6 h-6 text-white" />
-          </div>
-          <div>
-            <h1 className="text-2xl md:text-3xl font-bold text-slate-800">Отсрочка платежа</h1>
-            <p className="text-sm text-slate-500">Кредитные лимиты, запросы и погашение долгов</p>
-          </div>
-        </div>
-
-        {/* Summary */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-          <div className="bg-white rounded-2xl p-5 shadow-sm flex items-center gap-3" data-testid="credit-stat-pending">
-            <Clock className="w-8 h-8 text-amber-400" />
-            <div><p className="text-xs text-slate-500">Запросов в ожидании</p><p className="text-2xl font-bold text-slate-800">{pendingReqs.length}</p></div>
-          </div>
-          <div className="bg-white rounded-2xl p-5 shadow-sm flex items-center gap-3" data-testid="credit-stat-accounts">
-            <Users className="w-8 h-8 text-indigo-400" />
-            <div><p className="text-xs text-slate-500">Клиентов с лимитом</p><p className="text-2xl font-bold text-slate-800">{accounts.length}</p></div>
-          </div>
-          <div className="bg-white rounded-2xl p-5 shadow-sm flex items-center gap-3" data-testid="credit-stat-debt">
-            <Wallet className="w-8 h-8 text-rose-400" />
-            <div><p className="text-xs text-slate-500">Общий долг</p><p className="text-2xl font-bold text-rose-600">{fmt(totalDebt)} ₽</p></div>
-          </div>
-        </div>
-
+    <div data-testid="admin-credit-page">
+      <div>
         {/* Tabs */}
         <div className="flex gap-2 mb-5 flex-wrap">
           {TABS.map(t => (
@@ -186,7 +192,7 @@ export default function AdminCreditPage() {
                 {requests.length === 0 ? (
                   <div className="bg-white rounded-2xl p-10 text-center text-slate-400 shadow-sm">Запросов нет</div>
                 ) : requests.map(r => (
-                  <div key={r.id} className="bg-white rounded-2xl p-4 shadow-sm flex items-center justify-between gap-3 flex-wrap" data-testid={`credit-request-${r.id}`}>
+                  <div key={r.id} className="bg-white rounded-2xl p-4 shadow-sm flex items-center justify-between gap-3 flex-wrap" id={'attention-credit-'+r.id} data-testid={`credit-request-${r.id}`}>
                     <div>
                       <p className="font-semibold text-slate-800">{r.user_name || r.user_email}</p>
                       <p className="text-xs text-slate-400">{r.user_email} · {String(r.created_at).slice(0, 10)}</p>
@@ -217,6 +223,16 @@ export default function AdminCreditPage() {
             {/* Accounts tab */}
             {tab === 'accounts' && (
               <div className="space-y-3">
+                <label className="block rounded-xl border border-slate-200 bg-white p-4 text-sm font-semibold">
+                  Назначить лимит клиенту
+                  <select aria-label="Клиент без лимита" className="mt-2 block w-full max-w-md rounded-lg border px-3 py-2 font-normal" value="" onChange={event => {
+                    const client = clients.find(c => c.id === event.target.value);
+                    if (client) openLimit(client, true);
+                  }}>
+                    <option value="">Выберите клиента без лимита</option>
+                    {clients.filter(c => !existingLimits.has(c.id)).map(c => <option key={c.id} value={c.id}>{c.name || c.email}{c.name && c.email ? ' · ' + c.email : ''}</option>)}
+                  </select>
+                </label>
                 {accounts.length === 0 ? (
                   <div className="bg-white rounded-2xl p-10 text-center text-slate-400 shadow-sm">Нет клиентов с лимитом</div>
                 ) : accounts.map(a => (
@@ -314,8 +330,8 @@ export default function AdminCreditPage() {
       {/* Set limit modal */}
       <Dialog open={!!limitModal} onOpenChange={(o) => !o && setLimitModal(null)}>
         <DialogContent className="rounded-2xl" data-testid="credit-limit-modal">
-          <DialogTitle>Изменить лимит</DialogTitle>
-          <DialogDescription>{limitModal?.account?.name || limitModal?.account?.email}. Установите 0, чтобы отключить отсрочку.</DialogDescription>
+          <DialogTitle>{limitModal?.initial ? 'Назначить лимит' : 'Изменить лимит'}</DialogTitle>
+          <DialogDescription>{limitModal?.account?.name || limitModal?.account?.email}{!limitModal?.initial && '. Установите 0, чтобы отключить отсрочку.'}</DialogDescription>
           <div className="space-y-3 mt-2">
             <div>
               <label className="block text-xs font-medium text-slate-500 mb-1">Лимит, ₽</label>

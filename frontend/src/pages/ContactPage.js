@@ -1,3 +1,4 @@
+import { FinderPhotos } from '../components/FinderHandoff';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
@@ -10,7 +11,7 @@ import { toast } from 'sonner';
 import { ProductRequestOffer } from '../components/ProductRequestOffer';
 import { MyManagerCard } from '../components/MyManagerCard';
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const API = `${process.env.REACT_APP_BACKEND_URL || ''}/api`;
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 const fmt = (p) => new Intl.NumberFormat('ru-RU').format(Math.round(p || 0));
 
@@ -271,6 +272,7 @@ export default function ContactPage() {
                           </a>
                         )}
                         {m.text && <p className="text-sm whitespace-pre-wrap break-words">{m.text}</p>}
+                        <FinderPhotos message={m}/>
                         <p className={`text-[10px] mt-1 ${mine ? 'text-teal-100' : 'text-slate-400'}`}>{String(m.created_at).slice(11, 16)}</p>
                       </div>
                     </div>

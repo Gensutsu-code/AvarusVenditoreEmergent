@@ -1,5 +1,9 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
+import { Link } from 'react-router-dom';
+import { extendedFeatureDefaults } from '../../lib/extendedFeatureDefaults';
+import { ManagerSettings } from './ClientManagerSettings';
+import { WarehouseMapFeatureSettings } from './WarehouseFeatureSettings';
 import { toast } from 'sonner';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
@@ -7,9 +11,6 @@ import { Button } from '../ui/button';
 import { Switch } from '../ui/switch';
 import { RewardSettings } from './RewardSettings';
 import { StatusConditionsSettings } from './StatusConditionsSettings';
-import { CartDiscountRequestsSection } from './CartDiscountRequestsSection';
-import { CategoryDiscountPanel } from './CategoryDiscountPanel';
-import { AiBulkDescriptions } from './AiBulkDescriptions';
 import { ProductDiscountsSection, PromoCodesSection } from './DiscountsPromoTab';
 import ReturnSettingsPanel from './ReturnSettingsPanel';
 import PartsFinderSettings from './PartsFinderSettings';
@@ -39,7 +40,7 @@ const ParamField = ({ f, value, onChange, testid }) => {
   let control;
   if (f.type === 'select') {
     control = (
-      <select value={value ?? ''} onChange={(e) => onChange(f.numeric ? Number(e.target.value) : e.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800" data-testid={id}>
+      <select id={id} value={value ?? ''} onChange={(e) => onChange(f.numeric ? Number(e.target.value) : e.target.value)} className="h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800" data-testid={id}>
         {f.options.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
       </select>
     );
@@ -60,12 +61,14 @@ const ParamField = ({ f, value, onChange, testid }) => {
       </div>
     );
   } else if (f.type === 'textarea') {
-    control = <Textarea value={value ?? ''} onChange={(e) => onChange(e.target.value)} rows={3} maxLength={500} className="rounded-xl" data-testid={id} />;
+    control = <Textarea id={id} value={value ?? ''} onChange={(e) => onChange(e.target.value)} rows={3} maxLength={500} className="rounded-xl" data-testid={id} />;
   } else {
     control = (
       <Input
-        type={f.type === 'number' ? 'number' : f.type === 'time' ? 'time' : 'text'}
-        min={f.type === 'number' ? 0 : undefined}
+        type={f.type}
+        min={f.type === 'number' ? f.min ?? 0 : undefined}
+        max={f.type === 'number' ? f.max ?? 100000 : undefined}
+        id={id}
         value={value ?? ''}
         onChange={(e) => onChange(f.type === 'number' ? (e.target.value === '' ? '' : Number(e.target.value)) : e.target.value)}
         className="rounded-xl" data-testid={id}
@@ -74,7 +77,7 @@ const ParamField = ({ f, value, onChange, testid }) => {
   }
   return (
     <div>
-      <Label className={lblCls}>{f.label}</Label>
+      <Label htmlFor={id} className={lblCls}>{f.label}</Label>
       {control}
       {f.hint && <p className="text-xs text-slate-400 mt-1">{f.hint}</p>}
     </div>
@@ -84,6 +87,18 @@ const ParamField = ({ f, value, onChange, testid }) => {
 const FieldsForm = ({ data, setData, fields, onSave, testid }) => {
   const [saving, setSaving] = useState(false);
   const save = async () => {
+    for (const field of fields) {
+      if (field.showIf && !field.showIf(data)) continue;
+      const value = data[field.name];
+      if (field.type === 'number' && (!Number.isInteger(value) || value < (field.min ?? 0) || value > (field.max ?? 100000))) {
+        toast.error(`${field.label}: введите целое число от ${field.min ?? 0} до ${field.max ?? 100000}`);
+        return;
+      }
+      if (field.required && (!value || value.length === 0)) {
+        toast.error(`Заполните поле «${field.label}»`);
+        return;
+      }
+    }
     setSaving(true);
     try { await onSave(); toast.success('Настройки сохранены'); }
     catch (e) { toast.error(e.response?.data?.detail || 'Ошибка сохранения'); }
@@ -113,7 +128,12 @@ const EndpointForm = ({ getUrl, putUrl, fields, testid }) => {
 const ParamsForm = ({ featureKey, fields }) => {
   const { settings, reload } = useFeatures();
   const [data, setData] = useState(null);
-  useEffect(() => { if (!data && settings[featureKey]) setData(settings[featureKey]); }, [settings, featureKey, data]);
+  useEffect(() => {
+    const stored = settings[featureKey];
+    if (!data && (stored || extendedFeatureDefaults[featureKey])) {
+      setData({ ...extendedFeatureDefaults[featureKey], ...stored });
+    }
+  }, [settings, featureKey, data]);
   if (!data) return null;
   const onSave = async () => {
     const r = await axios.put(`${API}/admin/feature-settings/${featureKey}`, data);
@@ -124,9 +144,24 @@ const ParamsForm = ({ featureKey, fields }) => {
 };
 
 const PARAM_FIELDS = {
+  price_requests: [
+    { name: 'photo_mode', type: 'select', label: 'Фото в форме запроса цены', options: [['off', 'Скрыть вложения'], ['optional', 'По желанию клиента'], ['required', 'Обязательное фото']] },
+    { name: 'instructions', type: 'textarea', label: 'Инструкция клиенту', hint: 'Пустое поле скрывает инструкцию в форме.' },
+  ],
+  admin_carts: [
+    { name: 'editing_enabled', type: 'bool', label: 'Редактирование корзин в CRM', hint: 'В режиме просмотра доступны состав, цены и количество. Изменение позиций и очистка отключены в интерфейсе.' },
+  ],
+  ai_assistant: [
+    { name: 'example_queries', type: 'textarea', label: 'Примеры запросов в начале диалога', hint: 'Один запрос на строку. Пустое поле скрывает примеры.' },
+    { name: 'show_add_to_cart', type: 'bool', label: 'Кнопка добавления товара из ответа' },
+    { name: 'show_handoff', type: 'bool', label: 'Кнопка передачи диалога менеджеру' },
+  ],
+  cart_discounts: [
+    { name: 'max_requested_percent', type: 'number', min: 1, max: 90, label: 'Наибольший процент, который клиент может запросить в корзине' },
+  ],
   garage: [
     { name: 'max_vehicles', type: 'number', label: 'Лимит техники на клиента', hint: '0 — без ограничения' },
-    { name: 'allowed_types', type: 'multi', label: 'Какие типы техники можно добавлять', options: GARAGE_TYPES.map(([id, label]) => [id, label]), hint: 'Уже добавленная техника других типов остаётся в гараже' },
+    { name: 'allowed_types', required: true, type: 'multi', label: 'Какие типы техники можно добавлять', options: GARAGE_TYPES.map(([id, label]) => [id, label]), hint: 'Уже добавленная техника других типов остаётся в гараже' },
     { name: 'checkout_mode', type: 'select', label: 'Выбор техники при оформлении заказа', options: [['off', 'Не спрашивать'], ['optional', 'По желанию клиента'], ['required', 'Обязательно, если в гараже есть техника']] },
   ],
   chat: [
@@ -143,7 +178,7 @@ const PARAM_FIELDS = {
     { name: 'work_start', type: 'time', label: 'Начало рабочего дня', showIf: (d) => d.work_hours_enabled },
     { name: 'work_end', type: 'time', label: 'Конец рабочего дня', showIf: (d) => d.work_hours_enabled },
     { name: 'work_days', type: 'multi', label: 'Рабочие дни', showIf: (d) => d.work_hours_enabled, options: ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((d, i) => [i, d]) },
-    { name: 'utc_offset', type: 'number', label: 'Часовой пояс, UTC+', hint: 'Москва — 3', showIf: (d) => d.work_hours_enabled },
+    { name: 'utc_offset', type: 'number', min: -12, max: 14, label: 'Смещение часового пояса от UTC', hint: 'Москва — 3', showIf: (d) => d.work_hours_enabled },
     { name: 'auto_reply', type: 'textarea', label: 'Текст автоответа', showIf: (d) => d.work_hours_enabled },
   ],
   favorites: [
@@ -189,24 +224,36 @@ const NewsManager = () => {
 
 const TELEGRAM_FIELDS = [
   { name: 'enabled', type: 'bool', label: 'Отправлять уведомления о заказах' },
-  { name: 'bot_token', type: 'text', label: 'Токен бота', hint: 'Выдаёт @BotFather' },
+  { name: 'bot_token', type: 'password', label: 'Токен бота', hint: 'Выдаёт @BotFather' },
   { name: 'chat_id', type: 'text', label: 'ID чата или канала' },
 ];
 
 const PANELS = {
-  discounts: () => (<div className="space-y-6"><CategoryDiscountPanel /><ProductDiscountsSection /></div>),
+  discounts: () => <ProductDiscountsSection />,
   promo_codes: () => <PromoCodesSection />,
-  cart_discounts: () => <CartDiscountRequestsSection />,
   rewards: () => <RewardSettings />,
-  credit: () => <StatusConditionsSettings />,
-  managers: () => <StatusConditionsSettings />,
+  credit: () => <StatusConditionsSettings scope="clients" />,
+  managers: () => <ManagerSettings />,
+  warehouses_map: () => <WarehouseMapFeatureSettings />,
   returns: () => <ReturnSettingsPanel />,
   parts_finder: () => <PartsFinderSettings />,
-  ai_assistant: () => <AiBulkDescriptions />,
   news: () => <NewsManager />,
   promo_banner: () => <BannerManager />,
   ...Object.fromEntries(Object.entries(PARAM_FIELDS).map(([key, fields]) => [key, () => <ParamsForm featureKey={key} fields={fields} />])),
   telegram: () => <EndpointForm getUrl="/admin/telegram-settings" putUrl="/admin/telegram-settings" fields={TELEGRAM_FIELDS} testid="feature-telegram-form" />,
+};
+
+const destinations = {
+  cart_discounts: ['Заявки на скидку на корзину', '/admin/communications?sub=discounts&kind=cart'],
+  price_requests: ['Запросы индивидуальной цены', '/admin/communications?sub=discounts&kind=prices'],
+  product_requests: ['Запросы товара под заказ', '/admin/communications?sub=requests'],
+  admin_carts: ['Корзины клиентов', '/admin/crm?sub=carts'],
+  credit: ['Лимиты и задолженность', '/admin/crm?sub=credit'],
+  rewards: ['Программы лояльности и призы', '/admin?sub=terms&view=loyalty'],
+  ai_assistant: ['ИИ-описания товаров в каталоге', '/admin?sub=catalog'],
+  telegram: ['Диагностика Telegram', '/admin/communications?sub=channels'],
+  chat: ['Диалоги с клиентами', '/admin/communications?sub=chats'],
+  warehouses_map: ['Склады и регионы', '/admin/warehouse?sub=warehouses'],
 };
 
 export const hasFeaturePanel = (key) => !!PANELS[key];
@@ -216,5 +263,9 @@ export const FeatureSettingsPanel = ({ featureKey }) => {
   if (!Panel) {
     return <p className="text-sm text-slate-500" data-testid="feature-no-settings">У этой функции нет дополнительных параметров — она управляется переключателем и настройкой аудитории выше.</p>;
   }
-  return <div data-testid={`feature-settings-${featureKey}`}><Panel /></div>;
+  const destination = destinations[featureKey];
+  return <div key={featureKey} className="space-y-4" data-testid={`feature-settings-${featureKey}`}>
+    <Panel />
+    {destination && <Link to={destination[1]} className="inline-flex rounded-lg border px-3 py-2 text-sm font-semibold text-teal-700">{destination[0]}</Link>}
+  </div>;
 };

@@ -386,7 +386,9 @@ async def get_admin_orders(
         # Also match by the client's account name/email, not just the order's own
         # full_name/phone — searching "Иванов" or an email used to work (client-side) too.
         matched_user_ids = await db.users.distinct("id", {"$or": [{"name": rx}, {"email": rx}]})
-        or_clause = [{"id": rx}, {"full_name": rx}, {"phone": rx}]
+        or_clause = [{"id": rx}, {"order_number": rx}, {"full_name": rx}, {"phone": rx}]
+        if term.isascii() and term.isdecimal() and len(term) <= 18:
+            or_clause.append({"order_number": int(term)})
         if matched_user_ids:
             or_clause.append({"user_id": {"$in": matched_user_ids}})
         query["$or"] = or_clause
@@ -444,15 +446,32 @@ async def get_admin_orders(
     }
 
 
+async def _guard_final_status(order, new_status):
+    if new_status and order.get("status") in ("completed","cancelled") and new_status != order["status"]:
+        from purchase_transaction import existing_private_order
+        if await existing_private_order(order["id"]):
+            raise HTTPException(409,"Обратное изменение статуса недоступно. Для выполненного заказа оформите возврат.")
+
+
 @router.put("/orders/{order_id}")
 async def update_admin_order(order_id: str, data: AdminOrderUpdate, user=Depends(get_current_user)):
+    from purchase_transaction import private_transition
+    return await private_transition(order_id, lambda: _update_admin_order(order_id,data,user))
+
+
+async def _update_admin_order(order_id: str, data: AdminOrderUpdate, user=Depends(get_current_user)):
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     
+    from purchase_transaction import existing_private_order
+    if await existing_private_order(order_id) and (data.items is not None or data.order_discount_percent is not None):
+        raise HTTPException(409,"Цена и состав подтверждённого заказа зафиксированы. Оформите возврат или новый заказ.")
+
     # Get original order to compare changes
     original_order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not original_order:
         raise HTTPException(status_code=404, detail="Order not found")
+    await _guard_final_status(original_order,data.status)
     
     update_data = {k: v for k, v in data.model_dump().items() if v is not None}
     
@@ -600,6 +619,11 @@ async def update_admin_order(order_id: str, data: AdminOrderUpdate, user=Depends
 
 @router.put("/orders/{order_id}/status")
 async def update_order_status(order_id: str, status: str, user=Depends(get_current_user)):
+    from purchase_transaction import private_transition
+    return await private_transition(order_id, lambda: _update_order_status(order_id,status,user))
+
+
+async def _update_order_status(order_id: str, status: str, user=Depends(get_current_user)):
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     
@@ -611,6 +635,7 @@ async def update_order_status(order_id: str, status: str, user=Depends(get_curre
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
     
+    await _guard_final_status(order,status)
     old_status = order.get("status")
     
     # Restore stock if cancelling
@@ -671,6 +696,9 @@ async def rollback_order_status(order_id: str, user=Depends(get_current_user)):
     """Rollback order status one step back in the chain: completed→processing→pending"""
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
+    from purchase_transaction import existing_private_order
+    if await existing_private_order(order_id):
+        raise HTTPException(409,"Для этого заказа используйте отмену или возврат.")
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")
@@ -721,6 +749,9 @@ async def delete_admin_order(order_id: str, user=Depends(get_current_user)):
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     
+    from purchase_transaction import existing_private_order
+    if await existing_private_order(order_id):
+        raise HTTPException(409,"Для этого заказа используйте отмену или возврат.")
     order = await db.orders.find_one({"id": order_id}, {"_id": 0})
     if not order:
         raise HTTPException(status_code=404, detail="Order not found")

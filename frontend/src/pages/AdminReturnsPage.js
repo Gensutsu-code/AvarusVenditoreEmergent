@@ -7,7 +7,6 @@ import { RefreshCw, ShieldCheck, Package, Check, X, Clock, CheckCircle, XCircle,
 import { Button } from '../components/ui/button';
 import { useAuth } from '../context/AuthContext';
 import { toast } from 'sonner';
-import ReturnSettingsPanel from '../components/admin/ReturnSettingsPanel';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -78,20 +77,6 @@ export default function AdminReturnsPage() {
     }
   };
 
-  const downloadDoc = async (ret) => {
-    try {
-      const res = await axios.get(`${API}/admin/orders/${ret.order_id}/return-document?return_id=${ret.id}`, { responseType: 'blob' });
-      const url = window.URL.createObjectURL(new Blob([res.data]));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Акт_возврата_${ret.id.slice(0, 8)}.docx`;
-      document.body.appendChild(a); a.click(); a.remove();
-      window.URL.revokeObjectURL(url);
-    } catch (e) {
-      toast.error('Ошибка скачивания документа');
-    }
-  };
-
   const formatPrice = (p) => new Intl.NumberFormat('ru-RU').format(p);
   const formatDate = (d) =>
     new Date(d).toLocaleString('ru-RU', {
@@ -113,21 +98,8 @@ export default function AdminReturnsPage() {
   if (!user || user.role !== 'admin') return null;
 
   return (
-    <div className="min-h-screen bg-slate-50" data-testid="admin-returns-page">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="flex items-center gap-4 mb-8">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-teal-400 to-emerald-500 flex items-center justify-center shadow-lg shadow-teal-500/30">
-            <RefreshCw className="w-6 h-6 text-white" />
-          </div>
-          <div>
-            <h1 className="text-2xl md:text-3xl font-bold text-slate-800">Возвраты</h1>
-            <p className="text-sm text-slate-500">Заявки клиентов на возврат и гарантийную замену</p>
-          </div>
-        </div>
-
-        {/* Return rules & policy editor */}
-        <ReturnSettingsPanel />
-
+    <div className="w-full" data-testid="admin-returns-page">
+      <div className="w-full">
         {/* Filter tabs */}
         <div className="flex flex-wrap gap-2 mb-6">
           {[
@@ -170,7 +142,7 @@ export default function AdminReturnsPage() {
 
               return (
                 <motion.div
-                  key={ret.id}
+                  key={ret.id} id={'attention-returns-'+ret.id}
                   className="bg-white rounded-2xl shadow-sm overflow-hidden"
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -337,12 +309,12 @@ export default function AdminReturnsPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => downloadDoc(ret)}
+                      onClick={() => navigate(`/admin/orders?sub=documents&orderId=${encodeURIComponent(ret.order_id)}&returnId=${encodeURIComponent(ret.id)}`)}
                       className="rounded-xl border-amber-200 text-amber-600 hover:bg-amber-50 mb-3"
                       data-testid={`return-doc-btn-${ret.id}`}
                     >
                       <FileText className="w-4 h-4 mr-2" />
-                      Документ на возврат (Word)
+                      Открыть акт возврата
                     </Button>
 
                     {ret.status === 'pending' && (

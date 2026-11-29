@@ -2,6 +2,7 @@
 Main FastAPI Application - Refactored
 All routes are organized in /app/backend/routes/
 """
+import outbound_guard  # noqa: F401
 from fastapi import FastAPI, APIRouter, Request
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.cors import CORSMiddleware
@@ -131,7 +132,8 @@ INDEXES = {
     "user_analytics": ["user_id"],
     "individual_prices": ["user_id"],
     "favorites": ["user_id"],
-    "garage_vehicles": ["user_id"],
+    "garage_vehicles": ["user_id", "vin"],
+    "partner_vehicles": ["vin"],
     "returns": ["user_id", "order_id"],
     "deferrals": ["user_id", "status"],
     "manager_selections": ["user_id"],
@@ -141,11 +143,15 @@ INDEXES = {
 
 
 async def ensure_indexes():
+    from partner_service import ensure_partner_indexes
+    await ensure_partner_indexes()
     for collection, fields in INDEXES.items():
         for field in fields:
             await db[collection].create_index(field)
     await db.login_attempts.create_index("key")
     await db.login_attempts.create_index("at", expireAfterSeconds=3600)
+    await db.search_demand_events.create_index([("day", 1), ("source", 1)])
+    await db.admin_setting_changes.create_index([("at", -1), ("id", -1)])
     # one blockchain transfer pays one order
     await db.crypto_payments.create_index("tx_hash", unique=True, partialFilterExpression={"tx_hash": {"$type": "string"}})
 
@@ -220,7 +226,7 @@ app = FastAPI(title="Heavy Vehicle Parts Store API", lifespan=lifespan)
 JWT_SECRET = os.environ.get('JWT_SECRET', '')
 
 # Routes to skip logging (noisy, read-only, health)
-SKIP_LOG_PATHS = {"/health", "/api/health", "/api/", "/api/uploads", "/favicon.ico"}
+SKIP_LOG_PATHS = {"/api/shop/search-miss", "/health", "/api/health", "/api/", "/api/uploads", "/favicon.ico"}
 SKIP_LOG_PREFIXES = ("/api/uploads/", "/api/admin/action-logs", "/api/admin/chats/", "/api/public/", "/api/admin/data/",
     # Routes with explicit action logging (revertible)
     "/api/admin/bonus/", "/api/admin/prize-redemptions/", "/api/admin/orders/",
@@ -335,12 +341,17 @@ app.add_middleware(ActionLoggingMiddleware)
 
 @app.middleware("http")
 async def site_features_middleware(request: Request, call_next):
-    from routes.features import refresh_features, blocked_feature
+    from routes.features import refresh_features, write_allowed
+    from fastapi import HTTPException
     from fastapi.responses import JSONResponse
     if request.url.path.startswith("/api/"):
         await refresh_features()
-        if blocked_feature(request.url.path, request.method):
-            return JSONResponse(status_code=403, content={"detail": "Эта функция сейчас отключена"})
+        try:
+            allowed = await write_allowed(request)
+        except HTTPException as error:
+            return JSONResponse(status_code=error.status_code, content={"detail": error.detail})
+        if not allowed:
+            return JSONResponse(status_code=403, content={"detail": "Эта функция сейчас недоступна для аккаунта"})
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     return response

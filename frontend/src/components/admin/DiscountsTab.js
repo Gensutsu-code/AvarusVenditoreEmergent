@@ -192,28 +192,35 @@ export default function DiscountsTab({
         </div>
 
         {/* Crypto wallet settings */}
-        <div className="bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
-          <h3 className="font-semibold text-zinc-800 flex items-center gap-2">
-            <Settings className="w-5 h-5 text-amber-500" />
-            Кошельки для крипто-оплаты
-          </h3>
-          <p className="text-sm text-zinc-500">Адреса кошельков для приёма криптовалюты</p>
-          {['eth', 'bsc', 'base', 'trc'].map(chain => (
-            <div key={chain} className="flex items-center gap-3">
-              <Label className="w-16 text-xs font-bold uppercase text-zinc-500">{chain.toUpperCase()}</Label>
-              <Input
-                value={cryptoWallets?.[`${chain}_address`] || ''}
-                onChange={(e) => setCryptoWallets(prev => ({...prev, [`${chain}_address`]: e.target.value}))}
-                placeholder={`Адрес ${chain.toUpperCase()} кошелька`}
-                className="flex-1 font-mono text-sm"
-              />
-            </div>
-          ))}
-          <Button onClick={handleSaveCryptoWallets} className="bg-amber-500 hover:bg-amber-600 mt-2" data-testid="save-crypto-wallets-btn">
-            <Save className="w-4 h-4 mr-2" /> Сохранить кошельки
-          </Button>
-        </div>
+        <TopupWalletFields cryptoWallets={cryptoWallets} setCryptoWallets={setCryptoWallets} handleSaveCryptoWallets={handleSaveCryptoWallets} />
       </div>
+    </div>
+  );
+}
+
+export function TopupWalletFields({ cryptoWallets, setCryptoWallets, handleSaveCryptoWallets }) {
+  return (
+    <div className="bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
+      <h3 className="font-semibold text-zinc-800 flex items-center gap-2">
+        <Settings className="w-5 h-5 text-amber-500" />
+        Кошельки для пополнения баланса
+      </h3>
+      <p className="text-sm text-zinc-500">Адреса для перевода при пополнении баланса клиента.</p>
+      {['eth', 'bsc', 'base', 'trc'].map(chain => (
+        <div key={chain} className="flex items-center gap-3">
+          <Label htmlFor={'topup-wallet-' + chain} className="w-16 text-xs font-bold uppercase text-zinc-500">{chain === 'trc' ? 'TRC20' : chain.toUpperCase()}</Label>
+          <Input
+            id={'topup-wallet-' + chain}
+            value={cryptoWallets?.[`${chain}_address`] || ''}
+            onChange={(e) => setCryptoWallets(prev => ({...prev, [`${chain}_address`]: e.target.value}))}
+            placeholder={`Адрес ${chain.toUpperCase()} кошелька`}
+            className="flex-1 font-mono text-sm"
+          />
+        </div>
+      ))}
+      <Button onClick={handleSaveCryptoWallets} className="bg-amber-500 hover:bg-amber-600 mt-2" data-testid="save-crypto-wallets-btn">
+        <Save className="w-4 h-4 mr-2" /> Сохранить кошельки
+      </Button>
     </div>
   );
 }

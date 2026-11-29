@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { adminNotificationDestination } from '../lib/adminNotificationDestination';
 import axios from 'axios';
-import { Bell, Check, CheckCheck, Package, MessageCircle, UserPlus, TrendingUp, XCircle, ArrowLeft, AlertCircle } from 'lucide-react';
+import { Bell, Check, CheckCheck, Package, MessageCircle, UserPlus, TrendingUp, XCircle, AlertCircle } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
@@ -73,36 +74,26 @@ export default function AdminNotificationsPage() {
 
   const handleClick = (notif) => {
     if (!notif.read) markAsRead(notif.id);
-    if (notif.link) navigate(notif.link);
+    const to = adminNotificationDestination(notif);
+    if (to) navigate(to);
   };
 
   const filtered = filter === 'unread' ? notifications.filter(n => !n.read) : notifications;
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+      <div className="min-h-48 flex items-center justify-center">
         <div className="w-10 h-10 border-3 border-teal-500 border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-slate-50" data-testid="admin-notifications-page">
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    <div className="min-w-0" data-testid="admin-notifications-page">
+      <div className="w-full">
         <motion.div className="mb-8" initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }}>
-          <button onClick={() => navigate('/admin')} className="inline-flex items-center gap-2 text-slate-500 hover:text-teal-600 transition-colors mb-4 group">
-            <ArrowLeft className="w-4 h-4 group-hover:-translate-x-1 transition-transform" /> Панель управления
-          </button>
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-slate-700 to-slate-900 flex items-center justify-center shadow-lg">
-                <Bell className="w-6 h-6 text-white" />
-              </div>
-              <div>
-                <h1 className="text-2xl font-bold tracking-tight uppercase text-slate-800">Уведомления</h1>
-                <p className="text-sm text-slate-500">{unreadCount > 0 ? `${unreadCount} непрочитанных` : 'Все прочитано'}</p>
-              </div>
-            </div>
+            <h2 className="text-lg font-semibold text-slate-800">Лента событий</h2>
             {unreadCount > 0 && (
               <Button variant="outline" size="sm" onClick={markAllRead} className="border-slate-200 text-slate-600 hover:bg-slate-100 rounded-xl">
                 <CheckCheck className="w-4 h-4 mr-2" /> Прочитать все

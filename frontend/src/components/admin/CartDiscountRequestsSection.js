@@ -62,7 +62,7 @@ export const CartDiscountRequestsSection = ({ isDark = false }) => {
           {requests.map((req) => {
             const badge = badgeFor(req);
             return (
-              <div key={req.id} className={`rounded-xl border p-4 ${isDark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-slate-200'}`} data-testid={`promo-cart-req-${req.id}`}>
+              <div key={req.id} id={'attention-cart-discounts-'+req.id} className={`rounded-xl border p-4 ${isDark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-slate-200'}`} data-testid={`promo-cart-req-${req.id}`}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className={`text-sm font-semibold ${isDark ? 'text-zinc-100' : 'text-slate-800'}`}>{req.user_name || req.user_email}</p>

@@ -8,6 +8,19 @@ from documents import generate_invoice_docx, generate_receipt_docx, generate_inv
 router = APIRouter(tags=["documents"])
 
 
+@router.get("/orders/{order_id}/invoice/docx")
+async def customer_invoice(order_id: str, user=Depends(get_current_user)):
+    order = await db.orders.find_one({"id": order_id, "user_id": user["id"]}, {"_id": 0})
+    if not order:
+        raise HTTPException(status_code=404, detail="Заказ не найден")
+    document = generate_invoice_docx(order, user)
+    return StreamingResponse(
+        document,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": 'attachment; filename="invoice.docx"', "Cache-Control": "private, no-store"},
+    )
+
+
 @router.get("/admin/orders/{order_id}/invoice/{format}")
 async def download_invoice(order_id: str, format: str, user=Depends(get_current_user)):
     """Download invoice (товарная накладная) as DOCX or PDF"""

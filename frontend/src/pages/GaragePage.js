@@ -11,7 +11,7 @@ import { useCart } from '../context/CartContext';
 import { useFeatures } from '../context/FeaturesContext';
 import { GARAGE_TYPES, garageTypeLabel } from '../lib/garageTypes';
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const API = `${process.env.REACT_APP_BACKEND_URL || ''}/api`;
 const money = (n) => `${new Intl.NumberFormat('ru-RU').format(Math.round(Number(n) || 0))} ₽`;
 const date = (d) => (d ? new Date(d).toLocaleDateString('ru-RU') : '');
 const err = (e) => { const d = e.response?.data?.detail; toast.error(typeof d === 'string' ? d : 'Проверьте заполнение полей'); };

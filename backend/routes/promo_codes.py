@@ -7,7 +7,7 @@ from typing import Optional
 from datetime import datetime, timezone
 import uuid
 
-from database import db, get_current_user
+from database import db, get_current_user, optional_store_user
 
 router = APIRouter(tags=["promo-codes"])
 
@@ -71,10 +71,10 @@ async def cart_floor_sum(user_id: str) -> float:
     return round(total, 2)
 
 
-async def validate_promo_code(code: str, user_id: str, goods_total: float):
+async def validate_promo_code(code: str, user_id: str, goods_total: float, user=None):
     """Returns (code_doc | None, discount_amount, error_message | None)."""
     from routes.features import is_on
-    if not is_on("promo_codes"):
+    if not is_on("promo_codes", user):
         return None, 0.0, "Промокоды сейчас недоступны"
     norm = _norm_code(code)
     if not norm:
@@ -142,9 +142,13 @@ def _is_live(doc) -> bool:
 # --- Public storefront banner ---
 
 @router.get("/promotions/active")
-async def active_promotions():
+async def active_promotions(user=Depends(optional_store_user)):
     """Public: promo codes the admin chose to show + count of discounted products."""
-    docs = await db.promo_codes.find({"show_on_storefront": True, "active": True}, {"_id": 0}).sort("created_at", -1).to_list(50)
+    from routes.features import is_on, refresh_features
+    flags = await refresh_features()
+    def visible(key):
+        return is_on(key, user) and (user is not None or flags.get(key, {}).get("audience", "all") == "all")
+    docs = await db.promo_codes.find({"show_on_storefront": True, "active": True}, {"_id": 0}).sort("created_at", -1).to_list(50) if visible("promo_codes") else []
     codes = [{
         "code": d["code"], "type": d.get("type", "percent"), "value": d.get("value", 0),
         "min_order": d.get("min_order", 0), "valid_until": d.get("valid_until"),
@@ -154,7 +158,7 @@ async def active_promotions():
         "discount_active": True, "discount_value": {"$gt": 0},
         "$or": [{"discount_until": None}, {"discount_until": {"$exists": False}}, {"discount_until": {"$gte": now_iso[:10]}}],
     })
-    return {"promo_codes": codes, "discounted_products": discounted}
+    return {"promo_codes": codes, "discounted_products": discounted if visible("discounts") else 0}
 
 
 # --- Client ---
@@ -162,7 +166,7 @@ async def active_promotions():
 @router.post("/promo-codes/validate")
 async def validate_code(data: PromoValidateIn, user=Depends(get_current_user)):
     goods_total = float(data.goods_total or 0)
-    doc, disc, err = await validate_promo_code(data.code, user["id"], goods_total)
+    doc, disc, err = await validate_promo_code(data.code, user["id"], goods_total, user)
     if err:
         return {"valid": False, "message": err, "discount": 0}
     # Floor-cap against the cart's Σ min_price × qty so the preview matches the actual charge

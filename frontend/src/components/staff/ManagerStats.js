@@ -1,13 +1,9 @@
 import { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 
-export const PERIODS = [
-  { id: 'day', label: 'День' },
-  { id: 'week', label: 'Неделя' },
-  { id: 'month', label: 'Месяц' },
-  { id: 'year', label: 'Год' },
-  { id: 'all', label: 'Всё время' },
-];
+import { MANAGER_PERIODS } from '../../lib/workspacePreferences';
+
+export const PERIODS = MANAGER_PERIODS.map(([id, label]) => ({ id, label }));
 export const money = (n) => `${new Intl.NumberFormat('ru-RU').format(Math.round(Number(n) || 0))} ₽`;
 const fmtDate = (d) => (d ? new Date(d).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 const STATUS = { pending: 'Новый', processing: 'В работе', shipped: 'Отправлен', delivered: 'Доставлен', cancelled: 'Отменён' };

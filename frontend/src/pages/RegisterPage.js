@@ -48,7 +48,7 @@ export default function RegisterPage() {
         password: form.password
       });
       toast.success('Регистрация успешна!');
-      navigate('/');
+      navigate('/catalog', { replace: true });
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Ошибка регистрации');
     } finally {

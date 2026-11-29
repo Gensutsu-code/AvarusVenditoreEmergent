@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import { MyConditionsCard } from '../components/MyConditionsCard';
 import { ManagerSelections } from '../components/ManagerSelections';
 import { TopupStatus } from '../components/TopupStatus';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { useFeatures } from '../context/FeaturesContext';
 import axios from 'axios';
 import { User, Mail, Lock, Phone, MapPin, Save, Eye, EyeOff, Camera, Trash2, MessageSquare, Wallet, CreditCard, Plus, History, Sparkles, Shield } from 'lucide-react';
 import { Button } from '../components/ui/button';
@@ -18,6 +19,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 export default function AccountPage() {
+  const { isOn } = useFeatures();
+  const showPoints = isOn('rewards');
   const { user, loading: authLoading, refreshUser } = useAuth();
   const { isDark } = useTheme();
   const navigate = useNavigate();
@@ -38,6 +41,7 @@ export default function AccountPage() {
   
   // Balance states
   const [balance, setBalance] = useState(0);
+  const [bonusPoints, setBonusPoints] = useState(null);
   const [balanceHistory, setBalanceHistory] = useState([]);
   const [showTopupModal, setShowTopupModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
@@ -71,6 +75,14 @@ export default function AccountPage() {
     fetchPrepaymentSettings();
     fetchCryptoWallets();
   }, [user, authLoading, navigate]);
+
+  useEffect(() => {
+    let current = true;
+    setBonusPoints(null);
+    if (user?.role === 'user' && showPoints) axios.get(API + '/bonus/my-points')
+      .then(({data}) => { if (current) setBonusPoints(data.total_points || 0); }).catch(() => {});
+    return () => { current = false; };
+  }, [user?.id, user?.role, showPoints]);
 
   const fetchBalance = async () => {
     try {
@@ -296,6 +308,9 @@ export default function AccountPage() {
                   >
                     {balance.toLocaleString('ru-RU')} ₽
                   </motion.p>
+                  {showPoints && bonusPoints != null && <Link to="/bonus" data-testid="account-bonus-points" className="mt-2 inline-flex text-sm font-medium text-teal-700 hover:underline">
+                    Бонусные баллы · {bonusPoints.toLocaleString('ru-RU')}
+                  </Link>}
                 </div>
                 <div className="flex gap-2">
                   <motion.button

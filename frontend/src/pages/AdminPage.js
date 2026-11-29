@@ -1,5 +1,6 @@
+import { getWorkspacePreferences } from '../lib/workspacePreferences';
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { useLive } from '../lib/live';
 import { motion } from 'framer-motion';
@@ -36,7 +37,9 @@ import {
   LogsTab,
   BonusTab
 } from '../components/admin';
-import { useFeatures } from '../context/FeaturesContext';
+import { TopupWalletFields } from '../components/admin/DiscountsTab';
+import NewsTab from '../components/admin/NewsTab';
+import { SiteNotificationsTab } from '../components/admin/SettingsTab';
 import AdminWarehousePage from './AdminWarehousePage';
 import AdminDashboard from '../components/admin/AdminDashboard';
 import AdminAnalyticsBar from '../components/admin/AdminAnalyticsBar';
@@ -124,13 +127,9 @@ const AdminVideoLightbox = ({ src, onClose }) => {
   );
 };
 
-const defaultTabOrder = ['overview', 'products', 'warehouse', 'bonus', 'payments', 'crm', 'promotions', 'marketing', 'logs', 'settings'];
-
-export default function AdminPage() {
-  const { isEnabled: isFeatureEnabled } = useFeatures();
+export default function AdminPage({ section = 'products', crmView, bonusView, notificationView = 'all' }) {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
   const [stats, setStats] = useState(null);
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -142,7 +141,7 @@ export default function AdminPage() {
   const [catFilters, setCatFilters] = useState({ inStock: false, discount: false, original: false, bonus: false, manufacturer: '' });
   const [users, setUsers] = useState([]);
   const [orders, setOrders] = useState([]);
-  const [promoBanner, setPromoBanner] = useState({ enabled: false, text: '', link: '', bg_color: '#f97316', height: 40, image: null, image_position: 'left' });
+  const [promoBanner, setPromoBanner] = useState({ enabled: false, text: '', link: '', bg_color: '#e8f7f0', repeat_interval_minutes: 1440, height: 40, image: null, image_position: 'left' });
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [editingProduct, setEditingProduct] = useState(null);
@@ -159,7 +158,7 @@ export default function AdminPage() {
   // Theme
   const { isDark } = useTheme();
   
-  const [activeTab, setActiveTab] = useState(() => new URLSearchParams(window.location.search).get('tab') || 'overview');
+
   
   // New states
   const [telegramSettings, setTelegramSettings] = useState({ enabled: false, bot_token: '', chat_id: '' });
@@ -168,7 +167,7 @@ export default function AdminPage() {
   const [chatMessages, setChatMessages] = useState([]);
   const [newAdminMessage, setNewAdminMessage] = useState('');
   const [extendedStats, setExtendedStats] = useState(null);
-  const [statsPeriod, setStatsPeriod] = useState('month');
+  const [statsPeriod, setStatsPeriod] = useState(() => getWorkspacePreferences('analytics').salesPeriod);
   
   // Lightbox states for admin chat
   const [adminLightboxImage, setAdminLightboxImage] = useState(null);
@@ -214,7 +213,7 @@ export default function AdminPage() {
   const [newsList, setNewsList] = useState([]);
   const [editingNews, setEditingNews] = useState(null);
   const [newsForm, setNewsForm] = useState({ title: '', content: '', image_url: '' });
-  const [cryptoWallets, setCryptoWallets] = useState({ eth_address: '', bsc_address: '', base_address: '', trc_address: '' });
+  const [cryptoWallets, setCryptoWallets] = useState(null);
   const [userDetails, setUserDetails] = useState(null);
   const [loadingUserDetails, setLoadingUserDetails] = useState(false);
   
@@ -256,137 +255,41 @@ export default function AdminPage() {
       return;
     }
     fetchData();
-  }, [user, authLoading, navigate]);
-
-  // Real-time chat polling for admin
-  useEffect(() => {
-    if (!selectedChat) return;
-    
-    const interval = setInterval(async () => {
-      try {
-        const res = await axios.get(`${API}/admin/chats/${selectedChat.id}/messages`);
-        setChatMessages(res.data.messages || []);
-      } catch (err) {
-        console.error('Failed to poll chat messages', err);
-      }
-    }, 2000); // Poll every 2 seconds for real-time feel
-    
-    return () => clearInterval(interval);
-  }, [selectedChat]);
-
-  // Real-time chat list polling for admin
-  useEffect(() => {
-    if (!user || user.role !== 'admin') return;
-    
-    const interval = setInterval(async () => {
-      try {
-        const res = await axios.get(`${API}/admin/chats`);
-        setChats(res.data);
-      } catch (err) {
-        console.error('Failed to poll chats', err);
-      }
-    }, 3000); // Poll chat list every 3 seconds
-    
-    return () => clearInterval(interval);
-  }, [user]);
-
-  // Handle tab from URL params (for notification clicks)
-  useEffect(() => {
-    const tab = searchParams.get('tab') || 'overview';
-    if (defaultTabOrder.includes(tab)) {
-      setActiveTab(tab);
-    }
-  }, [searchParams]);
-
-  // the header menu follows the URL, so tab switches made inside the page are written to it
-  useEffect(() => {
-    if ((searchParams.get('tab') || 'overview') !== activeTab) setSearchParams({ tab: activeTab }, { replace: true });
-  }, [activeTab]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [user, authLoading, section, notificationView]);
 
   const loadedOnceRef = useRef(false);
-  const refreshLive = async () => {
-    if (!loadedOnceRef.current) return;
-    try {
-      const [statsRes, usersRes, ordersRes, programsRes, redemptionsRes, productsRes, categoriesRes, historyRes, partnersRes, newsRes] = await Promise.all([
-        axios.get(`${API}/admin/stats`),
-        axios.get(`${API}/admin/users`),
-        axios.get(`${API}/admin/orders`),
-        axios.get(`${API}/admin/bonus/programs`),
-        axios.get(`${API}/admin/prize-redemptions`),
-        axios.get(`${API}/products`),
-        axios.get(`${API}/categories`),
-        axios.get(`${API}/admin/bonus/history`),
-        axios.get(`${API}/partners`),
-        axios.get(`${API}/admin/news`),
-      ]);
-      setProducts(productsRes.data);
-      setCategories(categoriesRes.data);
-      setBonusHistory(historyRes.data.history || []);
-      setPartners(partnersRes.data || []);
-      setNewsList(newsRes.data || []);
-      setStats(statsRes.data);
-      setUsers(usersRes.data);
-      setOrders(ordersRes.data);
-      setBonusPrograms(Array.isArray(programsRes.data) ? programsRes.data : programsRes.data.programs || []);
-      setPrizeRedemptions(redemptionsRes.data?.redemptions || []);
-    } catch (err) { /* next tick retries */ }
-  };
-  useLive(refreshLive, 15000, user?.role === 'admin');
-
-  const fetchData = async () => {
-    if (!loadedOnceRef.current) setLoading(true);
-    try {
-      const [statsRes, productsRes, categoriesRes, usersRes, ordersRes, bannerRes, telegramRes, chatsRes, bonusProgramsRes, bonusHistoryRes, partnersRes, prizeRedemptionsRes, paymentRes, newsRes] = await Promise.all([
-        axios.get(`${API}/admin/stats`),
-        axios.get(`${API}/products`),
-        axios.get(`${API}/categories`),
-        axios.get(`${API}/admin/users`),
-        axios.get(`${API}/admin/orders`),
-        axios.get(`${API}/promo-banner`),
-        axios.get(`${API}/admin/telegram-settings`),
-        axios.get(`${API}/admin/chats`),
-        axios.get(`${API}/admin/bonus/programs`),
-        axios.get(`${API}/admin/bonus/history`),
-        axios.get(`${API}/partners`),
-        axios.get(`${API}/admin/prize-redemptions`),
-        axios.get(`${API}/admin/payment-settings`),
-        axios.get(`${API}/admin/news`)
-      ]);
-      setStats(statsRes.data);
-      setProducts(productsRes.data);
-      setCategories(categoriesRes.data);
-      setUsers(usersRes.data);
-      setOrders(ordersRes.data);
-      setPromoBanner(bannerRes.data);
-      setTelegramSettings(telegramRes.data);
-      setChats(chatsRes.data);
-      setBonusPrograms(Array.isArray(bonusProgramsRes.data) ? bonusProgramsRes.data : bonusProgramsRes.data.programs || []);
-      setBonusHistory(bonusHistoryRes.data.history || []);
-      setPartners(partnersRes.data || []);
-      setPrizeRedemptions(prizeRedemptionsRes.data?.redemptions || []);
-      setPaymentSettings(paymentRes.data || { 
-        card_discount: 0, crypto_discount: 0, cash_discount: 0,
-        card_enabled: true, crypto_enabled: true, cash_enabled: true
-      });
-      setNewsList(newsRes.data || []);
-      // Fetch crypto wallets separately
-      try { const cw = await axios.get(`${API}/admin/crypto-wallets`); setCryptoWallets(cw.data); } catch (err) { console.error(err); }
-      // Fetch categories display columns_count
-      try { const cd = await axios.get(`${API}/categories/display-settings`); setCategoriesColumns(cd.data?.columns_count || 4); } catch (err) { console.error(err); }
-      // Fetch terms of service
-      try { const termsRes = await axios.get(`${API}/admin/terms`); setTermsSections(termsRes.data.sections || []); } catch (err) { console.error(err); }
-      // Fetch notification settings
-      try { const notifRes = await axios.get(`${API}/admin/notification-settings`); setNotificationSettings(notifRes.data); } catch (err) { console.error(err); }
-      // Fetch prepayment settings
-      try { const prepayRes = await axios.get(`${API}/admin/prepayment-settings`); setPrepaymentSettings(prepayRes.data); } catch (err) { console.error(err); }
-    } catch (err) {
-      console.error('Failed to fetch admin data', err);
-      toast.error('Ошибка загрузки данных');
-    } finally {
-      loadedOnceRef.current = true;
-      setLoading(false);
+  const fetchData = async (refresh = false) => {
+    const get = async (path, apply) => apply((await axios.get(API + path)).data);
+    const requests = [];
+    const load = (path, apply) => requests.push(get(path, apply));
+    if (section === 'products') {
+      load('/products', setProducts);
+      load('/categories', setCategories);
+      load('/categories/display-settings', data => setCategoriesColumns(data?.columns_count || 4));
     }
+    if (['crm', 'bonus', 'notifications'].includes(section)) load('/admin/users', setUsers);
+    if (section === 'crm') load('/admin/stats', setStats);
+    if (section === 'bonus') {
+      load('/admin/bonus/programs', data => setBonusPrograms(Array.isArray(data) ? data : data.programs || []));
+      load('/admin/prize-redemptions', data => setPrizeRedemptions(data?.redemptions || []));
+    }
+    if (section === 'news') load('/admin/news', setNewsList);
+    if (section === 'partners') load('/partners', setPartners);
+    if (section === 'terms' && !refresh) load('/admin/terms', data => setTermsSections(data?.sections || []));
+    if (section === 'promo' && !refresh) load('/promo-banner', setPromoBanner);
+    if (['payments', 'promotions'].includes(section) && !refresh) load('/admin/payment-settings', setPaymentSettings);
+    if (section === 'wallets' && !refresh) load('/admin/crypto-wallets', data => setCryptoWallets(data && !Array.isArray(data) ? data : null));
+    if (section === 'payments' && !refresh) load('/admin/prepayment-settings', setPrepaymentSettings);
+    if (section === 'notifications' && !refresh) {
+      load('/admin/notification-settings', setNotificationSettings);
+      if (notificationView === 'channels') load('/admin/telegram-settings', setTelegramSettings);
+    }
+    const results = await Promise.allSettled(requests);
+    if (!refresh && results.some(result => result.status === 'rejected')) toast.error('Не удалось загрузить часть данных');
+    loadedOnceRef.current = true;
+    setLoading(false);
   };
+  useLive(() => { if (loadedOnceRef.current) fetchData(true); }, 15000, user?.role === 'admin');
 
   const formatPrice = (price) => new Intl.NumberFormat('ru-RU').format(price);
   
@@ -618,8 +521,8 @@ export default function AdminPage() {
         toast.success('Пользователь создан');
       } else {
         // Send only editable fields
-        const { email, name, phone, address, address_comment, role, customer_status, individual_discount, delivery_cost, deferral_days, credit_limit, password } = editingUser;
-        const payload = { email, name, phone, address, address_comment, role, customer_status, individual_discount, delivery_cost, deferral_days, credit_limit };
+        const { email, name, phone, address, address_comment, role, customer_status, password } = editingUser;
+        const payload = { email, name, phone, address, address_comment, role, customer_status };
         if (password) payload.password = password;
         const res = await axios.put(`${API}/admin/users/${editingUser.id}`, payload);
         setUsers(users.map(u => u.id === editingUser.id ? { ...u, ...res.data } : u));
@@ -900,25 +803,13 @@ export default function AdminPage() {
 
     setAdminChatUploading(true);
     try {
-      // Upload file to Google Drive
       const formData = new FormData();
       formData.append('file', file);
-      
-      const uploadRes = await axios.post(`${API}/admin/chats/${selectedChat.id}/upload`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' }
+      const { data } = await axios.post(`${API}/chat/upload`, formData);
+      await axios.post(`${API}/admin/chats/${selectedChat.id}/send`, {
+        text: '', file_url: data.url, filename: data.filename,
+        message_type: data.is_image ? 'image' : data.is_video ? 'video' : 'file',
       });
-
-      // Send media message
-      await axios.post(`${API}/admin/chats/${selectedChat.id}/send-media`, null, {
-        params: {
-          file_url: uploadRes.data.url,
-          filename: uploadRes.data.filename,
-          is_image: uploadRes.data.is_image,
-          is_video: uploadRes.data.is_video,
-          caption: ''
-        }
-      });
-
       fetchChatMessages(selectedChat.id);
       toast.success('Файл отправлен');
     } catch (err) {
@@ -960,17 +851,17 @@ export default function AdminPage() {
   const fetchExtendedStats = async (period) => {
     try {
       const res = await axios.get(`${API}/admin/stats/extended?period=${period}`);
-      setExtendedStats(res.data);
+      setExtendedStats(Array.isArray(res.data) ? false : res.data);
     } catch (err) {
-      console.error('Failed to fetch extended stats', err);
+      setExtendedStats(false);
     }
   };
 
   useEffect(() => {
-    if (user?.role === 'admin' && !authLoading) {
+    if (user?.role === 'admin' && !authLoading && section === 'stats') {
       fetchExtendedStats(statsPeriod);
     }
-  }, [statsPeriod, user, authLoading]);
+  }, [statsPeriod, user, authLoading, section]);
 
 
 
@@ -1179,26 +1070,6 @@ export default function AdminPage() {
     }
   };
 
-  // Tab configuration - New restructured tabs
-  // Tabs of switched-off site functions are not shown
-  const tabFeatureOff = {
-    bonus: !isFeatureEnabled('rewards'),
-    promotions: !['discounts', 'promo_codes', 'cart_discounts'].some(isFeatureEnabled),
-  };
-  const shownTab = tabFeatureOff[activeTab] ? 'overview' : activeTab;
-  const tabConfig = {
-    overview: { icon: LayoutDashboard, label: 'Обзор' },
-    products: { icon: Package, label: 'Каталог', count: products.length },
-    warehouse: { icon: Warehouse, label: 'Склад' },
-    bonus: { icon: Gift, label: 'Бонусы', badge: bonusPrograms.reduce((sum, p) => sum + (p.pending_requests || 0), 0) },
-    payments: { icon: CreditCard, label: 'Платежи' },
-    crm: { icon: Users, label: 'CRM', count: users.length },
-    promotions: { icon: Tag, label: 'Скидки и акции' },
-    marketing: { icon: Megaphone, label: 'Маркетинг' },
-    logs: { icon: ScrollText, label: 'Логи' },
-    settings: { icon: Settings, label: 'Настройки' }
-  };
-
   if (authLoading || loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -1225,28 +1096,9 @@ export default function AdminPage() {
         />
       )}
       
-    <div className={`min-h-screen ${isDark ? 'bg-zinc-950' : 'bg-zinc-50'}`} data-testid="admin-page">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="flex items-center justify-between gap-3 mb-6">
-          <h1 className={`text-xl sm:text-2xl md:text-3xl font-bold tracking-tight uppercase min-w-0 truncate ${isDark ? 'text-white' : 'text-zinc-900'}`}>
-            <span className={`bg-gradient-to-r ${isDark ? 'from-orange-400 to-orange-600' : 'from-teal-500 to-emerald-500'} bg-clip-text text-transparent`}>
-              {tabConfig[shownTab]?.label || 'Панель администратора'}
-            </span>
-          </h1>
-
-        </div>
-
-        {/* Collapsible analytics KPI bar (between header and tabs) */}
-        <AdminAnalyticsBar onNavigate={setActiveTab} />
-
-        {/* Tabs - Dynamic Order with Full Width Distribution */}
-        <Tabs value={shownTab} onValueChange={setActiveTab} className={`rounded-xl border shadow-sm overflow-hidden ${isDark ? 'bg-zinc-900/60 border-zinc-800 backdrop-blur-xl' : 'bg-white border-zinc-200'}`}>
-          {/* Overview / Dashboard Tab */}
-          <TabsContent value="overview" className="p-6">
-            <AttentionBlock />
-            <AdminDashboard onNavigate={setActiveTab} />
-          </TabsContent>
-
+    <div data-testid="admin-page" className="min-w-0 bg-white rounded-2xl border border-slate-200 overflow-hidden">
+      <div>
+        <Tabs value={section}>
           {/* Products & Categories Tab (Каталог) - Modern Design */}
           <TabsContent value="products" className="p-6">
             <motion.div 
@@ -1436,7 +1288,7 @@ export default function AdminPage() {
                     )}
                     <Button
                       variant="outline"
-                      onClick={() => navigate('/admin/products')}
+                      onClick={() => navigate('/admin?sub=catalog&view=bulk')}
                       className="border-teal-300 text-teal-600 hover:bg-teal-50"
                       data-testid="mass-edit-btn"
                     >
@@ -1632,377 +1484,6 @@ export default function AdminPage() {
           </TabsContent>
 
           {/* Warehouse Tab */}
-          <TabsContent value="warehouse" className="p-6">
-            <AdminWarehousePage embedded />
-          </TabsContent>
-
-          {/* Orders Tab */}
-          <TabsContent value="orders" className="p-6">
-            <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, ease: "easeOut" }}
-            >
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-semibold">Заказы</h2>
-              {selectedOrderIds.length >= 2 && (
-                <Button
-                  onClick={handleMergeOrders}
-                  className="bg-indigo-500 hover:bg-indigo-600 text-white"
-                  data-testid="merge-orders-btn"
-                >
-                  <Merge className="w-4 h-4 mr-2" />
-                  Объединить ({selectedOrderIds.length})
-                </Button>
-              )}
-            </div>
-            
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-zinc-200">
-                    <th className="text-center py-3 px-2 w-8"></th>
-                    <th className="text-left py-3 px-2">№ Заказа</th>
-                    <th className="text-left py-3 px-2">Дата</th>
-                    <th className="text-left py-3 px-2">Клиент</th>
-                    <th className="text-right py-3 px-2">Сумма</th>
-                    <th className="text-center py-3 px-2">Статус</th>
-                    <th className="text-right py-3 px-2">Действия</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {orders.map((order) => (
-                    <tr key={order.id} className="border-b border-zinc-100 hover:bg-zinc-50">
-                      <td className="py-2 px-2 text-center">
-                        <input
-                          type="checkbox"
-                          checked={selectedOrderIds.includes(order.id)}
-                          onChange={() => toggleOrderSelection(order.id)}
-                          className="w-4 h-4 accent-indigo-500"
-                          data-testid={`select-order-${order.id}`}
-                        />
-                      </td>
-                      <td className="py-2 px-2 font-mono">{order.id.slice(0, 8)}</td>
-                      <td className="py-2 px-2 text-zinc-500">{formatDate(order.created_at)}</td>
-                      <td className="py-2 px-2">{order.full_name}</td>
-                      <td className="py-2 px-2 text-right font-mono">{formatPrice(order.total)} ₽</td>
-                      <td className="py-2 px-2 text-center">
-                        <select
-                          value={order.status}
-                          onChange={(e) => handleUpdateOrderStatus(order.id, e.target.value)}
-                          className={`text-xs font-bold px-2 py-1 border-0 ${STATUS_OPTIONS.find(s => s.value === order.status)?.color || 'bg-zinc-100'}`}
-                        >
-                          {STATUS_OPTIONS.map(s => (
-                            <option key={s.value} value={s.value}>{s.label}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td className="py-2 px-2 text-right">
-                        <div className="flex justify-end gap-1">
-                          <Button variant="ghost" size="sm" title="Откатить статус"
-                            onClick={async () => {
-                              try {
-                                const res = await axios.put(`${API}/admin/orders/${order.id}/rollback-status`);
-                                toast.success(`Статус откачен на: ${res.data.status}`);
-                                fetchData();
-                              } catch (err) { toast.error(err.response?.data?.detail || 'Нет предыдущего статуса'); }
-                            }}
-                            data-testid={`rollback-order-${order.id}`}>
-                            <RotateCcw className="w-4 h-4 text-amber-500" />
-                          </Button>
-                          <Button variant="ghost" size="sm" onClick={() => setViewingOrder(order)} data-testid={`view-order-${order.id}`}>
-                            <Eye className="w-4 h-4" />
-                          </Button>
-                          <Button variant="ghost" size="sm" onClick={() => openEditOrder(order)} data-testid={`edit-order-${order.id}`}>
-                            <Pencil className="w-4 h-4" />
-                          </Button>
-                          <Button variant="ghost" size="sm" onClick={() => openFulfillModal(order)} title="Частичная отгрузка" data-testid={`fulfill-order-${order.id}`}>
-                            <Truck className="w-4 h-4 text-emerald-600" />
-                          </Button>
-                          <Button 
-                            variant="ghost" 
-                            size="sm" 
-                            onClick={() => handleDeleteOrder(order.id)} 
-                            className="text-red-500 hover:text-red-600"
-                            data-testid={`delete-order-${order.id}`}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            </motion.div>
-          </TabsContent>
-
-          {/* Users Tab */}
-          <TabsContent value="users" className="p-6">
-            <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, ease: "easeOut" }}
-            >
-            <div className="flex justify-between items-center mb-4">
-              <h2 className="text-lg font-semibold">Управление пользователями ({users.length})</h2>
-              <Button onClick={openNewUser} className="bg-teal-500 hover:bg-teal-600" data-testid="add-user-btn">
-                <Plus className="w-4 h-4 mr-2" />
-                Добавить пользователя
-              </Button>
-            </div>
-            
-            <div className="space-y-2">
-              {users.map((u) => (
-                <div key={u.id} className="border border-zinc-200 bg-white rounded-lg overflow-hidden">
-                  {/* User Row - Clickable Header */}
-                  <div 
-                    className={`flex items-center justify-between p-4 cursor-pointer hover:bg-zinc-50 transition-colors ${
-                      expandedUserId === u.id ? 'bg-teal-50 border-b border-teal-200' : ''
-                    }`}
-                    onClick={async () => {
-                      if (expandedUserId === u.id) {
-                        setExpandedUserId(null);
-                        setUserDetails(null);
-                      } else {
-                        setExpandedUserId(u.id);
-                        setLoadingUserDetails(true);
-                        try {
-                          const res = await axios.get(`${API}/admin/users/${u.id}/details`);
-                          setUserDetails(res.data);
-                        } catch (err) {
-                          toast.error('Ошибка загрузки данных');
-                        } finally {
-                          setLoadingUserDetails(false);
-                        }
-                      }
-                    }}
-                  >
-                    <div className="flex items-center gap-4">
-                      {/* Avatar */}
-                      <div className="w-10 h-10 bg-zinc-100 rounded-full flex items-center justify-center overflow-hidden">
-                        {u.avatar_url ? (
-                          <img src={u.avatar_url} alt={u.name} className="w-full h-full object-cover" />
-                        ) : (
-                          <Users className="w-5 h-5 text-zinc-400" />
-                        )}
-                      </div>
-                      
-                      {/* Basic Info */}
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium">{u.name}</span>
-                          <span className={`text-xs font-bold px-2 py-0.5 rounded ${
-                            u.role === 'admin' ? 'bg-teal-100 text-teal-800' : 'bg-zinc-100 text-zinc-600'
-                          }`}>
-                            {u.role === 'admin' ? 'Админ' : 'Пользователь'}
-                          </span>
-                        </div>
-                        <p className="text-sm text-zinc-500">{u.email}</p>
-                      </div>
-                    </div>
-                    
-                    {/* Quick Stats */}
-                    <div className="flex items-center gap-6">
-                      <div className="text-right">
-                        <p className="font-mono font-bold text-zinc-900">{u.total_orders || 0} заказов</p>
-                        <p className="text-sm text-zinc-500">{formatPrice(u.total_spent || 0)} ₽</p>
-                      </div>
-                      
-                      <div className="flex items-center gap-1">
-                        <Button 
-                          variant="ghost" 
-                          size="sm" 
-                          onClick={(e) => { e.stopPropagation(); openEditUser(u); }} 
-                          data-testid={`edit-user-${u.id}`}
-                        >
-                          <Pencil className="w-4 h-4" />
-                        </Button>
-                        <Button 
-                          variant="ghost" 
-                          size="sm" 
-                          onClick={(e) => { e.stopPropagation(); setAnalyticsUser({ id: u.id, name: u.name || u.email }); }} 
-                          className="text-blue-500 hover:text-blue-600"
-                          data-testid={`analytics-user-${u.id}`}
-                          title="Аналитика"
-                        >
-                          <BarChart3 className="w-4 h-4" />
-                        </Button>
-                        <Button 
-                          variant="ghost" 
-                          size="sm" 
-                          onClick={(e) => { e.stopPropagation(); handleDeleteUser(u.id); }} 
-                          className="text-red-500 hover:text-red-600"
-                          disabled={u.email === 'admin@avarus.ru'}
-                          data-testid={`delete-user-${u.id}`}
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </Button>
-                        <ChevronDown className={`w-5 h-5 text-zinc-400 transition-transform ${
-                          expandedUserId === u.id ? 'rotate-180' : ''
-                        }`} />
-                      </div>
-                    </div>
-                  </div>
-                  
-                  {/* Expanded User Details */}
-                  {expandedUserId === u.id && (
-                    <div className="border-t border-zinc-200 bg-zinc-50">
-                      {loadingUserDetails ? (
-                        <div className="p-6 text-center text-zinc-500">
-                          <div className="w-6 h-6 border-2 border-teal-500 border-t-transparent rounded-full animate-spin mx-auto mb-2"></div>
-                          Загрузка...
-                        </div>
-                      ) : userDetails ? (
-                        <div className="p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
-                          {/* Personal Info */}
-                          <div className="bg-white p-4 rounded-lg border border-zinc-200">
-                            <h4 className="font-bold text-sm text-zinc-500 uppercase mb-3 flex items-center gap-2">
-                              <User className="w-4 h-4" /> Личные данные
-                            </h4>
-                            <div className="space-y-2 text-sm">
-                              <div className="flex justify-between">
-                                <span className="text-zinc-500">ФИО:</span>
-                                <span className="font-medium">{userDetails.user.name}</span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-zinc-500">Email:</span>
-                                <span className="font-medium">{userDetails.user.email}</span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-zinc-500">Телефон:</span>
-                                <span className="font-medium">{userDetails.user.phone || '—'}</span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-zinc-500">Адрес:</span>
-                                <span className="font-medium text-right max-w-[150px] truncate" title={userDetails.user.address}>
-                                  {userDetails.user.address || '—'}
-                                </span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-zinc-500">Роль:</span>
-                                <span className={`font-bold ${userDetails.user.role === 'admin' ? 'text-teal-600' : 'text-zinc-600'}`}>
-                                  {userDetails.user.role === 'admin' ? 'Администратор' : 'Пользователь'}
-                                </span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-zinc-500">Дата регистрации:</span>
-                                <span className="font-medium">
-                                  {userDetails.user.created_at ? formatDate(userDetails.user.created_at) : '—'}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                          
-                          {/* Order Statistics */}
-                          <div className="bg-white p-4 rounded-lg border border-zinc-200">
-                            <h4 className="font-bold text-sm text-zinc-500 uppercase mb-3 flex items-center gap-2">
-                              <ShoppingBag className="w-4 h-4" /> Статистика заказов
-                            </h4>
-                            <div className="grid grid-cols-2 gap-3 mb-4">
-                              <div className="bg-teal-50 p-3 rounded text-center">
-                                <p className="text-2xl font-bold text-teal-600">{userDetails.statistics.total_orders}</p>
-                                <p className="text-xs text-zinc-500">Заказов</p>
-                              </div>
-                              <div className="bg-green-50 p-3 rounded text-center">
-                                <p className="text-lg font-bold text-green-600">{formatPrice(userDetails.statistics.total_spent)} ₽</p>
-                                <p className="text-xs text-zinc-500">Потрачено</p>
-                              </div>
-                              <div className="bg-blue-50 p-3 rounded text-center">
-                                <p className="text-lg font-bold text-blue-600">{formatPrice(userDetails.statistics.avg_order_value)} ₽</p>
-                                <p className="text-xs text-zinc-500">Средний чек</p>
-                              </div>
-                              <div className="bg-emerald-50 p-3 rounded text-center">
-                                <p className="text-lg font-bold text-emerald-600">{userDetails.statistics.total_items}</p>
-                                <p className="text-xs text-zinc-500">Товаров</p>
-                              </div>
-                            </div>
-                            
-                            {/* Orders by status */}
-                            {Object.keys(userDetails.statistics.orders_by_status || {}).length > 0 && (
-                              <div className="mb-3">
-                                <p className="text-xs text-zinc-400 mb-1">По статусу:</p>
-                                <div className="flex flex-wrap gap-1">
-                                  {Object.entries(userDetails.statistics.orders_by_status).map(([status, count]) => (
-                                    <span key={status} className="text-xs bg-zinc-100 px-2 py-0.5 rounded">
-                                      {status}: {count}
-                                    </span>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                            
-                            {/* First/Last order */}
-                            <div className="text-xs text-zinc-500 space-y-1">
-                              {userDetails.statistics.first_order_date && (
-                                <p>Первый заказ: {formatDate(userDetails.statistics.first_order_date)}</p>
-                              )}
-                              {userDetails.statistics.last_order_date && (
-                                <p>Последний заказ: {formatDate(userDetails.statistics.last_order_date)}</p>
-                              )}
-                            </div>
-                          </div>
-                          
-                          {/* Favorite Products & Bonus */}
-                          <div className="space-y-4">
-                            {/* Favorite Products */}
-                            {userDetails.statistics.favorite_products?.length > 0 && (
-                              <div className="bg-white p-4 rounded-lg border border-zinc-200">
-                                <h4 className="font-bold text-sm text-zinc-500 uppercase mb-3 flex items-center gap-2">
-                                  <Package className="w-4 h-4" /> Популярные товары
-                                </h4>
-                                <div className="space-y-2">
-                                  {userDetails.statistics.favorite_products.slice(0, 3).map((p, idx) => (
-                                    <div key={idx} className="flex justify-between items-center text-sm bg-zinc-50 p-2 rounded">
-                                      <div>
-                                        <span className="font-mono text-xs text-teal-600 mr-1">{p.article}</span>
-                                        <span className="text-zinc-700 truncate">{p.name?.substring(0, 20)}</span>
-                                      </div>
-                                      <span className="font-bold">{p.count} шт.</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                            
-                            {/* Recent Orders */}
-                            {userDetails.recent_orders?.length > 0 && (
-                              <div className="bg-white p-4 rounded-lg border border-zinc-200">
-                                <h4 className="font-bold text-sm text-zinc-500 uppercase mb-3 flex items-center gap-2">
-                                  <ShoppingBag className="w-4 h-4" /> Последние заказы
-                                </h4>
-                                <div className="space-y-2">
-                                  {userDetails.recent_orders.slice(0, 3).map((order, idx) => (
-                                    <div key={idx} className="flex justify-between items-center text-sm bg-zinc-50 p-2 rounded">
-                                      <div>
-                                        <span className="font-mono text-xs text-zinc-400">#{order.id?.substring(0, 8)}</span>
-                                        <span className={`ml-2 text-xs px-1.5 py-0.5 rounded ${
-                                          order.status === 'delivered' ? 'bg-green-100 text-green-600' :
-                                          order.status === 'shipped' ? 'bg-blue-100 text-blue-600' :
-                                          order.status === 'cancelled' ? 'bg-red-100 text-red-600' :
-                                          'bg-yellow-100 text-yellow-600'
-                                        }`}>
-                                          {order.status}
-                                        </span>
-                                      </div>
-                                      <span className="font-bold">{formatPrice(order.total)} ₽</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      ) : null}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-            </motion.div>
-          </TabsContent>
-
           {/* Promo Banner Tab */}
           <TabsContent value="promo">
             <motion.div 
@@ -2035,354 +1516,10 @@ export default function AdminPage() {
             </motion.div>
           </TabsContent>
 
-          {/* Chat Tab - Keeping inline due to complexity */}
-          <TabsContent value="chat" className="p-6">
-            <motion.div 
-              className="grid grid-cols-1 md:grid-cols-3 gap-4 h-[500px]"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, ease: "easeOut" }}
-            >
-              {/* Chat list */}
-              <div className="border border-zinc-200 overflow-hidden flex flex-col">
-                <div className="bg-zinc-50 px-4 py-3 border-b border-zinc-200 font-semibold text-sm flex items-center justify-between">
-                  <span>Диалоги ({chats.length})</span>
-                  <Button 
-                    variant="ghost" 
-                    size="sm"
-                    onClick={async () => {
-                      try {
-                        await axios.post(`${API}/admin/chat/setup-telegram-webhook`);
-                        toast.success('Telegram webhook установлен');
-                      } catch (err) {
-                        toast.error('Ошибка установки webhook');
-                      }
-                    }}
-                    title="Настроить Telegram бот"
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                  </Button>
-                </div>
-                <div className="flex-1 overflow-y-auto">
-                  {chats.length === 0 ? (
-                    <p className="text-center text-zinc-400 text-sm py-8">Нет диалогов</p>
-                  ) : (
-                    [...chats].sort((a, b) => {
-                      // Pinned first
-                      if (a.pinned && !b.pinned) return -1;
-                      if (!a.pinned && b.pinned) return 1;
-                      // Then by update time
-                      return new Date(b.updated_at) - new Date(a.updated_at);
-                    }).map((chat) => (
-                      <div
-                        key={chat.id}
-                        className={`relative group ${selectedChat?.id === chat.id ? 'bg-teal-50' : 'hover:bg-zinc-50'}`}
-                      >
-                        <button
-                          onClick={() => handleSelectChat(chat)}
-                          className="w-full text-left p-3 border-b border-zinc-100 transition-colors"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              {chat.pinned && <Pin className="w-3 h-3 text-teal-500 flex-shrink-0" />}
-                              <span className="font-medium text-sm truncate">{chat.user_name}</span>
-                            </div>
-                            <div className="flex items-center gap-1 flex-shrink-0">
-                              {chat.labels?.map((label, i) => (
-                                <span key={i} className={`text-[10px] px-1.5 py-0.5 rounded ${
-                                  label === 'важный' ? 'bg-red-100 text-red-600' :
-                                  label === 'vip' ? 'bg-purple-100 text-purple-600' :
-                                  'bg-zinc-100 text-zinc-600'
-                                }`}>{label}</span>
-                              ))}
-                              {chat.unread_count > 0 && (
-                                <span className="bg-red-500 text-white text-xs px-1.5 py-0.5 rounded-full">
-                                  {chat.unread_count}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                          <p className="text-xs text-zinc-400 truncate">{chat.user_email}</p>
-                        </button>
-                        
-                        {/* Chat actions on hover */}
-                        <div className="absolute right-1 top-1/2 -translate-y-1/2 hidden group-hover:flex items-center gap-0.5 bg-white shadow border border-zinc-200 rounded p-0.5">
-                          <button
-                            onClick={async (e) => {
-                              e.stopPropagation();
-                              try {
-                                const res = await axios.put(`${API}/admin/chats/${chat.id}/pin`);
-                                setChats(prev => prev.map(c => c.id === chat.id ? {...c, pinned: res.data.pinned} : c));
-                                toast.success(res.data.pinned ? 'Закреплено' : 'Откреплено');
-                              } catch (err) {
-                                toast.error('Ошибка');
-                              }
-                            }}
-                            className={`p-1 rounded hover:bg-zinc-100 ${chat.pinned ? 'text-teal-500' : 'text-zinc-400'}`}
-                            title="Закрепить"
-                          >
-                            <Pin className="w-3 h-3" />
-                          </button>
-                          <button
-                            onClick={async (e) => {
-                              e.stopPropagation();
-                              const label = prompt('Введите метку (важный, vip, или другую):');
-                              if (label) {
-                                try {
-                                  const res = await axios.put(`${API}/admin/chats/${chat.id}/label?label=${encodeURIComponent(label)}`);
-                                  setChats(prev => prev.map(c => c.id === chat.id ? {...c, labels: res.data.labels} : c));
-                                  toast.success('Метка обновлена');
-                                } catch (err) {
-                                  toast.error('Ошибка');
-                                }
-                              }
-                            }}
-                            className="p-1 rounded hover:bg-zinc-100 text-zinc-400"
-                            title="Добавить метку"
-                          >
-                            <Tag className="w-3 h-3" />
-                          </button>
-                          <button
-                            onClick={async (e) => {
-                              e.stopPropagation();
-                              if (window.confirm('Удалить диалог?')) {
-                                try {
-                                  await axios.delete(`${API}/admin/chats/${chat.id}`);
-                                  setChats(prev => prev.filter(c => c.id !== chat.id));
-                                  if (selectedChat?.id === chat.id) {
-                                    setSelectedChat(null);
-                                    setChatMessages([]);
-                                  }
-                                  toast.success('Диалог удалён');
-                                } catch (err) {
-                                  toast.error('Ошибка удаления');
-                                }
-                              }
-                            }}
-                            className="p-1 rounded hover:bg-red-100 text-zinc-400 hover:text-red-500"
-                            title="Удалить"
-                          >
-                            <Trash2 className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              {/* Chat messages */}
-              <div className="md:col-span-2 border border-zinc-200 overflow-hidden flex flex-col">
-                {selectedChat ? (
-                  <>
-                    <div className="bg-zinc-50 px-4 py-3 border-b border-zinc-200 flex items-center justify-between">
-                      <div>
-                        <span className="font-semibold text-sm">{selectedChat.user_name}</span>
-                        <span className="text-xs text-zinc-400 ml-2">{selectedChat.user_email}</span>
-                        {selectedChat.labels?.length > 0 && (
-                          <div className="flex gap-1 mt-1">
-                            {selectedChat.labels.map((label, i) => (
-                              <span key={i} className="text-[10px] px-1.5 py-0.5 bg-zinc-100 rounded">{label}</span>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                      <button
-                        onClick={() => {
-                          navigator.clipboard.writeText(selectedChat.id);
-                          toast.success('ID скопирован');
-                        }}
-                        className="text-xs text-zinc-400 hover:text-zinc-600 flex items-center gap-1"
-                        title="Скопировать ID для Telegram"
-                      >
-                        <Copy className="w-3 h-3" />
-                        {selectedChat.id.slice(0, 8)}...
-                      </button>
-                    </div>
-                    <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-zinc-50">
-                      {chatMessages.map((msg) => (
-                        <div
-                          key={msg.id}
-                          className={`flex group ${msg.sender_type === 'admin' ? 'justify-end' : 'justify-start'}`}
-                        >
-                          <div
-                            className={`max-w-[70%] px-3 py-2 rounded-lg text-sm relative ${
-                              msg.sender_type === 'admin'
-                                ? 'bg-teal-500 text-white'
-                                : 'bg-white border border-zinc-200'
-                            }`}
-                          >
-                            {/* Media content */}
-                            {msg.message_type === 'image' && msg.file_url && (
-                              <div 
-                                className="relative w-28 h-28 rounded overflow-hidden cursor-pointer group mb-2"
-                                onClick={() => setAdminLightboxImage(msg.file_url.startsWith('http') ? msg.file_url : `${BACKEND_URL}${msg.file_url}`)}
-                              >
-                                <img 
-                                  src={msg.file_url.startsWith('http') ? msg.file_url : `${BACKEND_URL}${msg.file_url}`} 
-                                  alt="Изображение" 
-                                  className="w-full h-full object-cover"
-                                />
-                                <div className="absolute inset-0 bg-black/0 group-hover:bg-black/20 transition-colors flex items-center justify-center">
-                                  <ZoomIn className="w-5 h-5 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
-                                </div>
-                              </div>
-                            )}
-                            {msg.message_type === 'video' && msg.file_url && (
-                              <div 
-                                className="relative w-36 h-24 rounded overflow-hidden cursor-pointer group mb-2 bg-zinc-900"
-                                onClick={() => setAdminLightboxVideo(msg.file_url.startsWith('http') ? msg.file_url : `${BACKEND_URL}${msg.file_url}`)}
-                              >
-                                {msg.file_url.includes('drive.google.com') ? (
-                                  <div className="w-full h-full flex items-center justify-center">
-                                    <Play className="w-8 h-8 text-white/80" />
-                                  </div>
-                                ) : (
-                                  <video 
-                                    src={msg.file_url.startsWith('http') ? msg.file_url : `${BACKEND_URL}${msg.file_url}`} 
-                                    className="w-full h-full object-cover"
-                                    muted
-                                  />
-                                )}
-                                <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center">
-                                  <Play className="w-8 h-8 text-white drop-shadow-lg" />
-                                </div>
-                              </div>
-                            )}
-                            {msg.message_type === 'file' && msg.file_url && (
-                              <a 
-                                href={msg.file_url.startsWith('http') ? msg.file_url : `${BACKEND_URL}${msg.file_url}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="flex items-center gap-2 p-2 bg-zinc-100 rounded mb-2 hover:bg-zinc-200"
-                              >
-                                <Download className="w-4 h-4" />
-                                <span className="text-xs truncate">{msg.filename || 'Файл'}</span>
-                              </a>
-                            )}
-                            
-                            <p className="whitespace-pre-wrap">{msg.text}</p>
-                            <div className={`flex items-center gap-1 text-[10px] mt-1 ${msg.sender_type === 'admin' ? 'text-teal-200' : 'text-zinc-400'}`}>
-                              {new Date(msg.created_at).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
-                              {msg.edited && <span>(ред.)</span>}
-                            </div>
-                            
-                            {/* Message actions - Delete for all, Edit only for admin messages */}
-                            <div className={`absolute ${msg.sender_type === 'admin' ? '-left-16' : '-right-8'} top-1/2 -translate-y-1/2 hidden group-hover:flex gap-1`}>
-                              {msg.sender_type === 'admin' && (
-                                <button
-                                  onClick={async () => {
-                                    const newText = prompt('Редактировать сообщение:', msg.text);
-                                    if (newText && newText !== msg.text) {
-                                      try {
-                                        await axios.put(`${API}/admin/chats/${selectedChat.id}/messages/${msg.id}`, { text: newText });
-                                        setChatMessages(prev => prev.map(m => m.id === msg.id ? {...m, text: newText, edited: true} : m));
-                                        toast.success('Сообщение отредактировано');
-                                      } catch (err) {
-                                        toast.error('Ошибка');
-                                      }
-                                    }
-                                  }}
-                                  className="p-1 bg-white border border-zinc-200 rounded text-zinc-400 hover:text-zinc-600"
-                                  title="Редактировать"
-                                >
-                                  <Pencil className="w-3 h-3" />
-                                </button>
-                              )}
-                              <button
-                                onClick={async () => {
-                                  if (window.confirm('Удалить сообщение?')) {
-                                    try {
-                                      await axios.delete(`${API}/admin/chats/${selectedChat.id}/messages/${msg.id}`);
-                                      setChatMessages(prev => prev.filter(m => m.id !== msg.id));
-                                      toast.success('Сообщение удалено');
-                                    } catch (err) {
-                                      toast.error('Ошибка');
-                                    }
-                                  }
-                                }}
-                                className="p-1 bg-white border border-zinc-200 rounded text-zinc-400 hover:text-red-500"
-                                title="Удалить"
-                              >
-                                <Trash2 className="w-3 h-3" />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                    <div className="p-3 border-t border-zinc-200 bg-white">
-                      <div className="flex gap-2">
-                        {/* File upload input */}
-                        <input
-                          ref={adminChatFileRef}
-                          type="file"
-                          onChange={handleAdminChatFileUpload}
-                          accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z"
-                          className="hidden"
-                        />
-                        <Button 
-                          type="button"
-                          variant="outline"
-                          onClick={() => adminChatFileRef.current?.click()}
-                          disabled={adminChatUploading}
-                          className="px-3"
-                          title="Прикрепить файл"
-                        >
-                          {adminChatUploading ? (
-                            <div className="w-4 h-4 border-2 border-teal-500 border-t-transparent rounded-full animate-spin" />
-                          ) : (
-                            <Paperclip className="w-4 h-4" />
-                          )}
-                        </Button>
-                        <Input
-                          value={newAdminMessage}
-                          onChange={(e) => setNewAdminMessage(e.target.value)}
-                          placeholder="Введите ответ..."
-                          onKeyPress={(e) => e.key === 'Enter' && handleSendAdminMessage()}
-                          className="flex-1"
-                        />
-                        <Button onClick={handleSendAdminMessage} className="bg-teal-500 hover:bg-teal-600">
-                          <Send className="w-4 h-4" />
-                        </Button>
-                      </div>
-                      <p className="text-xs text-zinc-400 mt-2">
-                        Или ответьте через Telegram: <code className="bg-zinc-100 px-1 rounded">/reply {selectedChat.id.slice(0, 8)} Ваш ответ</code>
-                      </p>
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex-1 flex items-center justify-center text-zinc-400">
-                    <div className="text-center">
-                      <MessageCircle className="w-12 h-12 mx-auto mb-2 opacity-50" />
-                      <p>Выберите диалог</p>
-                      <p className="text-xs mt-2">Отвечайте через сайт или Telegram</p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          </TabsContent>
-
-          {/* Telegram Tab */}
-          <TabsContent value="telegram">
-            <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, ease: "easeOut" }}
-            >
-            <TelegramTab
-              telegramSettings={telegramSettings}
-              setTelegramSettings={setTelegramSettings}
-              handleSaveTelegram={handleSaveTelegram}
-              handleTestTelegram={handleTestTelegram}
-            />
-            </motion.div>
-          </TabsContent>
-
           {/* Bonus Program Tab - Multiple Programs */}
           {/* Bonus Program Tab - extracted to BonusTab component */}
           <BonusTab
+            mode={bonusView || 'settings'}
             bonusPrograms={bonusPrograms}
             setBonusPrograms={setBonusPrograms}
             editingProgram={editingProgram}
@@ -2404,115 +1541,7 @@ export default function AdminPage() {
             uploading={uploading}
           />
 
-          {/* Payment Settings Tab */}
-          <TabsContent value="discounts">
-            <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, ease: "easeOut" }}
-            >
-            <DiscountsTab
-              paymentSettings={paymentSettings}
-              setPaymentSettings={setPaymentSettings}
-              cryptoWallets={cryptoWallets}
-              setCryptoWallets={setCryptoWallets}
-              prepaymentSettings={prepaymentSettings}
-              setPrepaymentSettings={setPrepaymentSettings}
-              handleSavePaymentSettings={handleSavePaymentSettings}
-              handleSaveCryptoWallets={handleSaveCryptoWallets}
-              handleSavePrepaymentSettings={handleSavePrepaymentSettings}
-            />
-            </motion.div>
-          </TabsContent>
-
-          {/* Partners Tab */}
-
-          {/* News Tab */}
-          <TabsContent value="news" className="p-6">
-            <motion.div 
-              className="space-y-6"
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, ease: "easeOut" }}
-            >
-              <div className="flex items-center justify-between">
-                <h2 className="text-lg font-semibold">Управление новостями</h2>
-                <Button onClick={() => { setEditingNews(null); setNewsForm({ title: '', content: '', image_url: '' }); document.getElementById('news-form')?.scrollIntoView(); }} className="bg-teal-500 hover:bg-teal-600" data-testid="add-news-btn">
-                  <Plus className="w-4 h-4 mr-2" /> Добавить новость
-                </Button>
-              </div>
-
-              {/* News form */}
-              <div id="news-form" className="bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
-                <h3 className="font-semibold">{editingNews ? 'Редактировать новость' : 'Новая публикация'}</h3>
-                <div>
-                  <Label className="text-xs font-bold uppercase text-zinc-500">Заголовок</Label>
-                  <Input value={newsForm.title} onChange={(e) => setNewsForm({...newsForm, title: e.target.value})}
-                    placeholder="Заголовок новости" className="mt-1" data-testid="news-title-input" />
-                </div>
-                <div>
-                  <Label className="text-xs font-bold uppercase text-zinc-500">Содержание</Label>
-                  <div className="mt-1">
-                    <RichTextEditor
-                      value={newsForm.content}
-                      onChange={(val) => setNewsForm({...newsForm, content: val})}
-                      placeholder="Текст новости... Используйте **жирный**, _курсив_, вставляйте фото и эмодзи"
-                      enableImages
-                      minHeight={150}
-                    />
-                  </div>
-                  <p className="text-xs text-zinc-400 mt-1">Формат: **жирный**, _курсив_, [ссылка](url), - список. Фото вставляются через панель инструментов.</p>
-                </div>
-                <Button onClick={async () => {
-                  if (!newsForm.title || !newsForm.content) { toast.error('Заполните заголовок и содержание'); return; }
-                  try {
-                    if (editingNews) {
-                      await axios.put(`${API}/admin/news/${editingNews.id}`, newsForm);
-                      setNewsList(prev => prev.map(n => n.id === editingNews.id ? {...n, ...newsForm} : n));
-                      toast.success('Новость обновлена');
-                    } else {
-                      const res = await axios.post(`${API}/admin/news`, newsForm);
-                      setNewsList(prev => [res.data, ...prev]);
-                      toast.success('Новость опубликована');
-                    }
-                    setNewsForm({ title: '', content: '', image_url: '' });
-                    setEditingNews(null);
-                  } catch (err) { toast.error('Ошибка сохранения'); }
-                }} className="bg-teal-500 hover:bg-teal-600" data-testid="save-news-btn">
-                  <Save className="w-4 h-4 mr-2" /> {editingNews ? 'Обновить' : 'Опубликовать'}
-                </Button>
-              </div>
-
-              {/* News list */}
-              <div className="space-y-3">
-                {newsList.map(article => (
-                  <div key={article.id} className="bg-white border border-zinc-200 rounded-xl p-4 flex items-center justify-between">
-                    <div className="flex-1 min-w-0">
-                      <p className="font-semibold text-zinc-800">{article.title}</p>
-                      <p className="text-sm text-zinc-500 line-clamp-1">{article.content}</p>
-                      <p className="text-xs text-zinc-400 mt-1">{new Date(article.created_at).toLocaleDateString('ru-RU')}</p>
-                    </div>
-                    <div className="flex gap-2 ml-4">
-                      <Button size="sm" variant="outline" onClick={() => { setEditingNews(article); setNewsForm({ title: article.title, content: article.content, image_url: article.image_url || '' }); }}>
-                        <Pencil className="w-4 h-4" />
-                      </Button>
-                      <Button size="sm" variant="outline" className="text-red-600 border-red-200 hover:bg-red-50" onClick={async () => {
-                        if (!window.confirm('Удалить новость?')) return;
-                        try {
-                          await axios.delete(`${API}/admin/news/${article.id}`);
-                          setNewsList(prev => prev.filter(n => n.id !== article.id));
-                          toast.success('Новость удалена');
-                        } catch (err) { toast.error('Ошибка'); }
-                      }}>
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </motion.div>
-          </TabsContent>
-
+          <TabsContent value="news"><NewsTab newsList={newsList} setNewsList={setNewsList} /></TabsContent>
           <TabsContent value="partners">
             <motion.div 
               initial={{ opacity: 0, y: 20 }}
@@ -2555,6 +1584,8 @@ export default function AdminPage() {
               transition={{ duration: 0.3, ease: "easeOut" }}
             >
             <NotificationsTab
+              mode={notificationView}
+              isDark={isDark}
               notificationSettings={notificationSettings}
               setNotificationSettings={setNotificationSettings}
               testEmail={testEmail}
@@ -2567,12 +1598,21 @@ export default function AdminPage() {
               handleSendTestEmail={handleSendTestEmail}
               handleSendBulkEmail={handleSendBulkEmail}
             />
+            {notificationView === 'channels' && <div className="space-y-5 p-5">
+              <SiteNotificationsTab isDark={isDark} />
+              <TelegramTab telegramSettings={telegramSettings} setTelegramSettings={setTelegramSettings} handleSaveTelegram={handleSaveTelegram} handleTestTelegram={handleTestTelegram} isDark={isDark} />
+            </div>}
             </motion.div>
           </TabsContent>
 
           {/* NEW COMBINED TABS */}
           
           {/* Payments Tab - combines payment methods, prepayment, crypto */}
+          <TabsContent value="wallets">
+            {cryptoWallets
+              ? <TopupWalletFields cryptoWallets={cryptoWallets} setCryptoWallets={setCryptoWallets} handleSaveCryptoWallets={handleSaveCryptoWallets} />
+              : <p role="status" className="p-5 text-sm text-slate-600">Не удалось загрузить кошельки для пополнения баланса.</p>}
+          </TabsContent>
           <TabsContent value="payments" className="p-6">
             <motion.div 
               initial={{ opacity: 0, y: 20 }}
@@ -2599,11 +1639,13 @@ export default function AdminPage() {
               transition={{ duration: 0.3, ease: "easeOut" }}
             >
             <CRMTab
+              mode={crmView}
+              onAddUser={openNewUser}
               users={users}
               setUsers={setUsers}
               stats={stats}
               formatPrice={formatPrice}
-              handleEditUser={handleEditUser}
+              handleEditUser={openEditUser}
               handleDeleteUser={handleDeleteUser}
               handleBlockUser={handleBlockUser}
               onViewAnalytics={setAnalyticsUser}
@@ -2616,6 +1658,8 @@ export default function AdminPage() {
           <TabsContent value="promotions" className="p-6">
             <DiscountsPromoTab
               isDark={isDark}
+              showCart={false}
+              promoLink="/admin?sub=terms&view=loyalty&detail=promo"
               paymentSlot={
                 <PaymentAdjustmentsSection
                   isDark={isDark}
@@ -2624,49 +1668,7 @@ export default function AdminPage() {
                   onSave={handleSavePaymentSettings}
                 />
               }
-              bannerSlot={
-                <PromoTab
-                  promoBanner={promoBanner}
-                  setPromoBanner={setPromoBanner}
-                  uploading={uploading}
-                  handlePromoImageUpload={handlePromoImageUpload}
-                  handleSavePromoBanner={handleSavePromoBanner}
-                />
-              }
             />
-          </TabsContent>
-
-          <TabsContent value="marketing" className="p-6">
-            <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, ease: "easeOut" }}
-            >
-            <MarketingTab
-              promoBanner={promoBanner}
-              setPromoBanner={setPromoBanner}
-              handleSavePromoBanner={handleSavePromoBanner}
-              uploading={uploading}
-              handlePromoImageUpload={handlePromoImageUpload}
-              promoFileRef={promoFileRef}
-              bonusPrograms={bonusPrograms}
-              setBonusPrograms={setBonusPrograms}
-              news={newsList}
-              setNews={setNewsList}
-              notificationSettings={notificationSettings}
-              setNotificationSettings={setNotificationSettings}
-              handleSaveNotificationSettings={handleSaveNotificationSettings}
-              testEmail={testEmail}
-              setTestEmail={setTestEmail}
-              handleSendTestEmail={handleSendTestEmail}
-              bulkEmailForm={bulkEmailForm}
-              setBulkEmailForm={setBulkEmailForm}
-              handleSendBulkEmail={handleSendBulkEmail}
-              sendingEmail={sendingEmail}
-              users={users}
-              isDark={isDark}
-            />
-            </motion.div>
           </TabsContent>
 
           {/* Logs Tab - Action Logging & Developer Mode */}
@@ -2680,39 +1682,6 @@ export default function AdminPage() {
             </motion.div>
           </TabsContent>
 
-          {/* Settings Tab - combines telegram, partners, terms */}
-          <TabsContent value="settings" className="p-6">
-            <motion.div 
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.3, ease: "easeOut" }}
-            >
-            <SettingsTab
-              telegramConfig={telegramSettings}
-              setTelegramConfig={setTelegramSettings}
-              handleSaveTelegramConfig={handleSaveTelegram}
-              handleTestTelegram={handleTestTelegram}
-              partners={partners}
-              setPartners={setPartners}
-              editingPartner={editingPartner}
-              setEditingPartner={setEditingPartner}
-              isNewPartner={isNewPartner}
-              setIsNewPartner={setIsNewPartner}
-              handleAddDefaultPartners={handleAddDefaultPartners}
-              handleDeletePartner={handleDeletePartner}
-              handleSavePartner={handleSavePartner}
-              handlePartnerImageUpload={handlePartnerImageUpload}
-              partnerImageUploading={partnerImageUploading}
-              partnerImageRef={partnerImageRef}
-              termsSections={termsSections}
-              setTermsSections={setTermsSections}
-              handleSaveTerms={handleSaveTerms}
-              handleResetTerms={handleResetTerms}
-              termsSaving={termsSaving}
-              isDark={isDark}
-            />
-            </motion.div>
-          </TabsContent>
         </Tabs>
       </div>
 
@@ -3088,200 +2057,6 @@ export default function AdminPage() {
         </DialogContent>
       </Dialog>
 
-      {/* View Order Modal */}
-      <Dialog open={!!viewingOrder} onOpenChange={() => setViewingOrder(null)}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Заказ #{viewingOrder?.id.slice(0, 8)}</DialogTitle>
-          </DialogHeader>
-          
-          {viewingOrder && (
-            <div className="space-y-4 mt-4">
-              {/* Order info */}
-              <div className="grid grid-cols-2 gap-4 text-sm bg-zinc-50 p-4 border border-zinc-200">
-                <div>
-                  <p className="text-zinc-500 text-xs uppercase">Получатель</p>
-                  <p className="font-medium">{viewingOrder.full_name}</p>
-                </div>
-                <div>
-                  <p className="text-zinc-500 text-xs uppercase">Телефон</p>
-                  <p className="font-medium">{viewingOrder.phone}</p>
-                </div>
-                <div className="col-span-2">
-                  <p className="text-zinc-500 text-xs uppercase">Адрес доставки</p>
-                  <p className="font-medium">{viewingOrder.address}</p>
-                </div>
-                <div>
-                  <p className="text-zinc-500 text-xs uppercase">Дата заказа</p>
-                  <p className="font-medium">{formatDate(viewingOrder.created_at)}</p>
-                </div>
-                <div>
-                  <p className="text-zinc-500 text-xs uppercase">Способ оплаты</p>
-                  <p className="font-medium">
-                    {viewingOrder.payment_method === 'card' ? 'Банковская карта' : 
-                     viewingOrder.payment_method === 'crypto' ? 'Криптовалюта' : 'Наличные'}
-                  </p>
-                  {viewingOrder.payment_status && (
-                    <span className={`text-xs px-2 py-0.5 rounded-full ${
-                      viewingOrder.payment_status === 'paid' ? 'bg-green-100 text-green-700' :
-                      viewingOrder.payment_status === 'crypto_pending' ? 'bg-yellow-100 text-yellow-700' :
-                      'bg-zinc-100 text-zinc-600'
-                    }`}>
-                      {viewingOrder.payment_status === 'paid' ? 'Оплачен' : 
-                       viewingOrder.payment_status === 'crypto_pending' ? 'Ожидает подтверждения' : 
-                       viewingOrder.payment_status}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Crypto payment confirmation */}
-              {viewingOrder.payment_status === 'crypto_pending' && viewingOrder.crypto_tx_hash && (
-                <div className="bg-teal-50 border border-teal-200 rounded-lg p-4">
-                  <p className="font-semibold text-teal-800 mb-2">Крипто-платёж ожидает подтверждения</p>
-                  <p className="text-sm text-zinc-600">Сеть: <span className="font-mono font-bold">{viewingOrder.crypto_chain?.toUpperCase()}</span></p>
-                  <p className="text-sm text-zinc-600 break-all">TX: <span className="font-mono">{viewingOrder.crypto_tx_hash}</span></p>
-                  <Button size="sm" className="bg-green-500 hover:bg-green-600 text-white mt-3" onClick={async () => {
-                    try {
-                      await axios.put(`${API}/admin/orders/${viewingOrder.id}/confirm-crypto`);
-                      setViewingOrder(prev => ({...prev, payment_status: 'paid', status: 'processing'}));
-                      toast.success('Крипто-платёж подтверждён');
-                    } catch (err) { toast.error('Ошибка подтверждения'); }
-                  }} data-testid="confirm-crypto-btn">
-                    Подтвердить оплату
-                  </Button>
-                </div>
-              )}
-
-              {/* Order items with full details */}
-              <div className="border border-zinc-200">
-                <div className="bg-zinc-50 px-4 py-2 border-b border-zinc-200">
-                  <p className="text-xs font-bold uppercase text-zinc-500">Товары в заказе ({viewingOrder.items.length})</p>
-                </div>
-                <div className="divide-y divide-zinc-100">
-                  {viewingOrder.items.map((item, idx) => (
-                    <div key={idx} className="flex gap-4 p-4">
-                      {/* Product image */}
-                      <div className="w-16 h-16 flex-shrink-0 bg-zinc-100 overflow-hidden">
-                        {item.image_url ? (
-                          <img 
-                            src={item.image_url.startsWith('http') ? item.image_url : `${BACKEND_URL}${item.image_url}`} 
-                            alt={item.name}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-zinc-300">
-                            <Package className="w-6 h-6" />
-                          </div>
-                        )}
-                      </div>
-                      
-                      {/* Product info */}
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-zinc-900 line-clamp-1">{item.name}</p>
-                        <div className="flex flex-wrap gap-x-4 gap-y-0.5 mt-1">
-                          {item.manufacturer && (
-                            <p className="text-sm font-bold text-orange-600">{item.manufacturer}</p>
-                          )}
-                          {item.article && (
-                            <p className="text-sm font-mono font-semibold text-zinc-600">Арт: {item.article}</p>
-                          )}
-                        </div>
-                        <div className="flex items-center gap-4 mt-1 text-sm">
-                          <span className="text-zinc-500">
-                            {formatPrice(item.price)} ₽ × {item.quantity} шт.
-                          </span>
-                        </div>
-                      </div>
-                      
-                      {/* Item total */}
-                      <div className="text-right">
-                        <p className="font-mono font-semibold text-zinc-900">
-                          {formatPrice(item.price * item.quantity)} ₽
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                
-                {/* Order total */}
-                <div className="bg-zinc-50 px-4 py-3 border-t border-zinc-200 flex justify-between items-center">
-                  <span className="font-semibold">Итого:</span>
-                  <span className="font-mono text-xl font-bold text-zinc-900">{formatPrice(viewingOrder.total)} ₽</span>
-                </div>
-              </div>
-
-              {/* Status update */}
-              <div className="border border-zinc-200 p-4">
-                <Label className="text-xs font-bold uppercase text-zinc-500">Статус заказа</Label>
-                <div className="flex gap-2 mt-2">
-                  <select
-                    value={viewingOrder.status}
-                    onChange={(e) => handleUpdateOrderStatus(viewingOrder.id, e.target.value)}
-                    className={`flex-1 h-10 px-3 border border-zinc-200 font-semibold ${STATUS_OPTIONS.find(s => s.value === viewingOrder.status)?.color || 'bg-zinc-50'}`}
-                  >
-                    {STATUS_OPTIONS.map(s => (
-                      <option key={s.value} value={s.value}>{s.label}</option>
-                    ))}
-                  </select>
-                  <Button variant="outline" className="h-10 text-amber-600 border-amber-200 hover:bg-amber-50" title="Откатить статус"
-                    onClick={async () => {
-                      try {
-                        const res = await axios.put(`${API}/admin/orders/${viewingOrder.id}/rollback-status`);
-                        toast.success(`Статус откачен на: ${res.data.status}`);
-                        setViewingOrder(prev => ({...prev, status: res.data.status, previous_status: res.data.previous_status}));
-                        fetchData();
-                      } catch (err) { toast.error(err.response?.data?.detail || 'Нет предыдущего статуса'); }
-                    }}
-                    data-testid="rollback-order-status-detail">
-                    <RotateCcw className="w-4 h-4 mr-1" /> Откатить
-                  </Button>
-                </div>
-              </div>
-
-              {/* Document generation */}
-              <div className="border border-zinc-200 rounded-lg p-4">
-                <Label className="text-xs font-bold uppercase text-zinc-500 mb-3 block">Документы</Label>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { type: 'invoice', format: 'docx', label: 'Накладная WORD', color: 'blue' },
-                    { type: 'invoice', format: 'pdf', label: 'Накладная PDF', color: 'red' },
-                    { type: 'receipt', format: 'docx', label: 'Чек WORD', color: 'blue' },
-                    { type: 'receipt', format: 'pdf', label: 'Чек PDF', color: 'red' },
-                  ].map(doc => (
-                    <button key={`${doc.type}-${doc.format}`}
-                      onClick={async () => {
-                        try {
-                          const res = await axios.get(`${API}/admin/orders/${viewingOrder.id}/${doc.type}/${doc.format}`, { responseType: 'blob' });
-                          const url = window.URL.createObjectURL(new Blob([res.data]));
-                          const a = document.createElement('a'); a.href = url; a.download = `${doc.type}_${viewingOrder.id.slice(0,8)}.${doc.format}`;
-                          document.body.appendChild(a); a.click(); a.remove(); window.URL.revokeObjectURL(url);
-                        } catch (err) { toast.error('Ошибка скачивания'); }
-                      }}
-                      className={`flex items-center justify-center gap-2 px-3 py-2 bg-${doc.color}-50 hover:bg-${doc.color}-100 border border-${doc.color}-200 rounded-lg text-sm font-medium text-${doc.color}-700 cursor-pointer transition-colors`}
-                      data-testid={`download-${doc.type}-${doc.format}`}>
-                      <FileText className="w-4 h-4" /> {doc.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Delete order button */}
-              <div className="flex justify-end pt-2">
-                <Button 
-                  variant="outline" 
-                  onClick={() => handleDeleteOrder(viewingOrder.id)}
-                  className="text-red-500 border-red-200 hover:bg-red-50"
-                >
-                  <Trash2 className="w-4 h-4 mr-2" />
-                  Удалить заказ
-                </Button>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-
       {/* Edit User Modal */}
       <Dialog open={!!editingUser} onOpenChange={() => setEditingUser(null)}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" data-testid="user-edit-modal">
@@ -3375,7 +2150,6 @@ export default function AdminPage() {
               </div>
 
               <div className="pt-3 mt-1 border-t border-zinc-200">
-                <p className="text-xs font-bold uppercase text-teal-600 mb-2">Индивидуальные условия (выше стандартных условий статуса)</p>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <Label className="text-[11px] font-semibold text-zinc-500">Статус клиента</Label>
@@ -3389,33 +2163,6 @@ export default function AdminPage() {
                       <option value="wholesale">Оптовый клиент</option>
                     </select>
                   </div>
-                  <div>
-                    <Label className="text-[11px] font-semibold text-zinc-500">Персональная скидка, %</Label>
-                    <Input type="number" min="0" max="100" value={editingUser.individual_discount ?? ''} placeholder="0"
-                      onChange={(e) => setEditingUser({ ...editingUser, individual_discount: e.target.value === '' ? 0 : parseFloat(e.target.value) || 0 })}
-                      className="mt-1" data-testid="user-discount-input" />
-                  </div>
-                  <div>
-                    <Label className="text-[11px] font-semibold text-zinc-500">Стоимость доставки, ₽</Label>
-                    <Input type="number" min="0" value={editingUser.delivery_cost ?? ''} placeholder="как на сайте"
-                      onChange={(e) => setEditingUser({ ...editingUser, delivery_cost: e.target.value === '' ? null : parseFloat(e.target.value) || 0 })}
-                      className="mt-1" data-testid="user-delivery-cost-input" />
-                  </div>
-                  <div>
-                    <Label className="text-[11px] font-semibold text-zinc-500">Отсрочка платежа, дней</Label>
-                    <Input type="number" min="0" value={editingUser.deferral_days ?? ''} placeholder="0"
-                      onChange={(e) => setEditingUser({ ...editingUser, deferral_days: e.target.value === '' ? null : parseInt(e.target.value) || 0 })}
-                      className="mt-1" data-testid="user-deferral-input" />
-                  </div>
-                  <div className="col-span-2">
-                    <Label className="text-[11px] font-semibold text-zinc-500">Лимит отгрузки в долг, ₽</Label>
-                    <Input type="number" min="0" value={editingUser.credit_limit ?? ''} placeholder="0"
-                      onChange={(e) => setEditingUser({ ...editingUser, credit_limit: e.target.value === '' ? 0 : parseFloat(e.target.value) || 0 })}
-                      className="mt-1" data-testid="user-credit-limit-input" />
-                  </div>
-                  <p className="col-span-2 text-[11px] text-zinc-500 leading-snug" data-testid="user-conditions-hint">
-                    Индивидуальные условия важнее общих условий сайта. Лимит больше 0 сразу открывает клиенту оплату «Отсрочка» на указанное число дней; 0 — отсрочка выключена. Пустая стоимость доставки — как на сайте. Персональная скидка действует при любом способе оплаты, но цена товара не опускается ниже минимальной.
-                  </p>
                 </div>
               </div>
 
@@ -3438,157 +2185,6 @@ export default function AdminPage() {
         </DialogContent>
       </Dialog>
 
-      {/* Edit Order Modal */}
-      <Dialog open={!!editingOrder} onOpenChange={() => setEditingOrder(null)}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" data-testid="order-edit-modal">
-          <DialogHeader>
-            <DialogTitle>Редактировать заказ #{editingOrder?.id.slice(0, 8)}</DialogTitle>
-          </DialogHeader>
-          
-          {editingOrder && (
-            <div className="space-y-4 mt-4">
-              <div>
-                <Label className="text-xs font-bold uppercase text-zinc-500">Статус</Label>
-                <select
-                  value={editingOrder.status}
-                  onChange={(e) => setEditingOrder({ ...editingOrder, status: e.target.value })}
-                  className={`mt-1 w-full h-10 px-3 border border-zinc-200 font-semibold ${STATUS_OPTIONS.find(s => s.value === editingOrder.status)?.color || 'bg-zinc-50'}`}
-                  data-testid="order-status-select"
-                >
-                  {STATUS_OPTIONS.map(s => (
-                    <option key={s.value} value={s.value}>{s.label}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <Label className="text-xs font-bold uppercase text-zinc-500">Получатель</Label>
-                <Input
-                  value={editingOrder.full_name}
-                  onChange={(e) => setEditingOrder({ ...editingOrder, full_name: e.target.value })}
-                  className="mt-1"
-                  data-testid="order-fullname-input"
-                />
-              </div>
-
-              <div>
-                <Label className="text-xs font-bold uppercase text-zinc-500">Телефон</Label>
-                <Input
-                  value={editingOrder.phone}
-                  onChange={(e) => setEditingOrder({ ...editingOrder, phone: e.target.value })}
-                  className="mt-1"
-                  data-testid="order-phone-input"
-                />
-              </div>
-
-              <div>
-                <Label className="text-xs font-bold uppercase text-zinc-500">Адрес доставки</Label>
-                <Textarea
-                  value={editingOrder.address}
-                  onChange={(e) => setEditingOrder({ ...editingOrder, address: e.target.value })}
-                  className="mt-1"
-                  rows={2}
-                  data-testid="order-address-input"
-                />
-              </div>
-
-              <div>
-                <Label className="text-xs font-bold uppercase text-zinc-500">Комментарий к заказу</Label>
-                <Textarea
-                  value={editingOrder.comment || ''}
-                  onChange={(e) => setEditingOrder({ ...editingOrder, comment: e.target.value })}
-                  className="mt-1"
-                  rows={2}
-                  placeholder="Комментарий от клиента или для курьера..."
-                  data-testid="order-comment-input"
-                />
-              </div>
-
-              <div>
-                <Label className="text-xs font-bold uppercase text-zinc-500">Дата и время заказа</Label>
-                <Input
-                  type="datetime-local"
-                  value={editingOrder.created_at ? editingOrder.created_at.slice(0, 16) : ''}
-                  onChange={(e) => setEditingOrder({ ...editingOrder, created_at: e.target.value ? e.target.value + ':00' : editingOrder.created_at })}
-                  className="mt-1"
-                  data-testid="order-date-input"
-                />
-              </div>
-
-              {/* Order Items with editable prices */}
-              <div className="border-t pt-4">
-                <Label className="text-xs font-bold uppercase text-zinc-500 mb-3 block">Товары в заказе</Label>
-                <div className="space-y-3">
-                  {editingOrder.items?.map((item, idx) => (
-                    <div key={idx} className="bg-zinc-50 p-3 rounded-lg border border-zinc-200">
-                      <div className="flex items-start gap-3">
-                        {item.image_url && (
-                          <img src={item.image_url} alt={item.name} className="w-12 h-12 object-cover rounded" />
-                        )}
-                        <div className="flex-1 min-w-0">
-                          <p className="font-medium text-sm truncate">{item.name}</p>
-                          <p className="text-xs text-zinc-500">{item.article}</p>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-3 gap-2 mt-2">
-                        <div>
-                          <Label className="text-xs text-zinc-400">Цена (₽)</Label>
-                          <Input
-                            type="number"
-                            value={item.price}
-                            onChange={(e) => handleUpdateOrderItem(idx, 'price', e.target.value)}
-                            className="mt-1 h-8 text-sm"
-                            min={0}
-                          />
-                        </div>
-                        <div>
-                          <Label className="text-xs text-zinc-400">Кол-во</Label>
-                          <Input
-                            type="number"
-                            value={item.quantity}
-                            onChange={(e) => handleUpdateOrderItem(idx, 'quantity', e.target.value)}
-                            className="mt-1 h-8 text-sm"
-                            min={1}
-                          />
-                        </div>
-                        <div>
-                          <Label className="text-xs text-zinc-400">Сумма</Label>
-                          <p className="mt-1 h-8 flex items-center text-sm font-bold">
-                            {formatPrice(item.price * item.quantity)} ₽
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="bg-orange-50 p-3 border border-orange-200 rounded-lg">
-                <p className="text-sm text-orange-600">Итого:</p>
-                <p className="text-2xl font-bold font-mono text-orange-600">
-                  {formatPrice(calculateOrderTotal(editingOrder.items || []))} ₽
-                </p>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-4">
-                <Button variant="outline" onClick={() => setEditingOrder(null)}>
-                  Отмена
-                </Button>
-                <Button 
-                  onClick={handleSaveOrder} 
-                  className="bg-teal-500 hover:bg-teal-600" 
-                  data-testid="save-order-btn"
-                >
-                  <Save className="w-4 h-4 mr-2" />
-                  Сохранить
-                </Button>
-              </div>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {/* Edit Partner Modal */}
       <Dialog open={!!editingPartner} onOpenChange={() => setEditingPartner(null)}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto" data-testid="partner-edit-modal">
           <DialogHeader>
@@ -3734,66 +2330,7 @@ export default function AdminPage() {
         onClose={() => setAnalyticsUser(null)}
       />
 
-      {/* Partial fulfillment modal */}
-      <Dialog open={!!fulfillingOrder} onOpenChange={(o) => { if (!o) { setFulfillingOrder(null); setFulfillDraft({}); } }}>
-        <DialogContent className="max-w-2xl" data-testid="fulfill-modal">
-          <DialogHeader>
-            <DialogTitle>Частичная отгрузка заказа #{fulfillingOrder?.id?.slice(0, 8)}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 max-h-[60vh] overflow-y-auto">
-            {(fulfillingOrder?.items || []).map((it) => {
-              const qty = Number(it.quantity || 0);
-              const qf = Number(fulfillDraft[it.product_id] ?? it.quantity_fulfilled ?? 0);
-              return (
-                <div key={it.product_id} className="flex items-center gap-3 p-3 rounded-xl border border-zinc-200 bg-zinc-50">
-                  <div className="flex-1 min-w-0">
-                    <p className="font-medium text-sm text-slate-800 truncate">{it.name}</p>
-                    <p className="text-xs text-slate-500">Арт: {it.article} • {Math.round(Number(it.price))} ₽ за шт</p>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Label className="text-xs text-slate-500">Отгружено</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={qty}
-                      value={qf}
-                      onChange={(e) => {
-                        const v = Math.max(0, Math.min(qty, Number(e.target.value) || 0));
-                        setFulfillDraft({ ...fulfillDraft, [it.product_id]: v });
-                      }}
-                      className="w-20 h-9 text-center"
-                      data-testid={`fulfill-qty-${it.product_id}`}
-                    />
-                    <span className="text-sm text-slate-500 whitespace-nowrap">из {qty}</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-          <div className="flex items-center justify-between mt-4 pt-4 border-t border-zinc-200">
-            <p className="text-sm text-slate-600">
-              К списанию:{' '}
-              <span className="font-bold text-emerald-600">
-                {Math.round(
-                  (fulfillingOrder?.items || []).reduce((sum, it) => {
-                    const qf = Number(fulfillDraft[it.product_id] ?? it.quantity_fulfilled ?? 0);
-                    return sum + Number(it.price || 0) * qf;
-                  }, 0)
-                )}{' '}
-                ₽
-              </span>
-            </p>
-            <div className="flex gap-2">
-              <Button variant="outline" onClick={() => { setFulfillingOrder(null); setFulfillDraft({}); }}>
-                Отмена
-              </Button>
-              <Button onClick={handleSaveFulfill} className="bg-emerald-500 hover:bg-emerald-600 text-white" data-testid="save-fulfill-btn">
-                Сохранить отгрузку
-              </Button>
-            </div>
-          </div>
-        </DialogContent>
-      </Dialog>
+
     </div>
     </>
   );

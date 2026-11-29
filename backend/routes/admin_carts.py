@@ -8,6 +8,8 @@ import uuid
 from database import db, get_current_user
 from routes.orders import compute_promo_discount
 
+from routes.features import fsettings, is_on
+
 router = APIRouter(prefix="/admin", tags=["admin-carts"])
 
 
@@ -176,6 +178,8 @@ async def admin_add_to_cart(user_id: str, body: AdminCartAddItem, user=Depends(g
     """Admin: add a product to a user's cart"""
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
+    if not is_on("admin_carts") or not fsettings("admin_carts")["editing_enabled"]:
+        raise HTTPException(403, "Редактирование корзин отключено")
 
     # Verify product exists
     product = await db.products.find_one({"id": body.product_id}, {"_id": 0, "id": 1, "name": 1})
@@ -202,6 +206,8 @@ async def admin_update_cart_item(user_id: str, product_id: str, body: AdminCartU
     """Admin: update quantity or set individual price for a cart item"""
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
+    if not is_on("admin_carts") or not fsettings("admin_carts")["editing_enabled"]:
+        raise HTTPException(403, "Редактирование корзин отключено")
 
     cart = await db.carts.find_one({"user_id": user_id}, {"_id": 0})
     if not cart:
@@ -249,6 +255,8 @@ async def admin_remove_cart_item(user_id: str, product_id: str, user=Depends(get
     """Admin: remove an item from a user's cart"""
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
+    if not is_on("admin_carts") or not fsettings("admin_carts")["editing_enabled"]:
+        raise HTTPException(403, "Редактирование корзин отключено")
 
     result = await db.carts.update_one(
         {"user_id": user_id},
@@ -271,6 +279,8 @@ async def admin_clear_cart(user_id: str, user=Depends(get_current_user)):
     """Admin: clear a user's entire cart"""
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
+    if not is_on("admin_carts") or not fsettings("admin_carts")["editing_enabled"]:
+        raise HTTPException(403, "Редактирование корзин отключено")
 
     await db.carts.update_one({"user_id": user_id}, {"$set": {"items": []}})
     return {"success": True}

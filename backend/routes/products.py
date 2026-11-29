@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from datetime import datetime, timedelta, timezone
 import uuid
 
-from database import db, get_current_user
+from database import db, get_current_user, optional_store_user
 from routes.action_logs import log_action
 from models import (
     ProductCreate, ProductUpdate, ProductResponse,
@@ -67,6 +67,37 @@ def _public_product(product: dict) -> dict:
         return product
     product.pop("purchase_price", None)
     return product
+
+
+async def storefront_products(products, user):
+    if not products or not user or user.get("role", "user") != "user":
+        return products
+    member = await db.partner_members.find_one({"_id":user["id"], "partner_enabled":True}, {"_id":1})
+    if not member:
+        return products
+    from partner_service import unit_terms, get_member
+    from routes.orders import partner_base_lines
+    prices = await partner_base_lines(user, [{"product_id":p["id"],"quantity":1} for p in {p["id"]:p for p in products}.values()])
+    member = await get_member(user["id"])
+    final = {i["product_id"]:unit_terms(member,i["product_id"],i["price"])["final_price"] for i in prices}
+    public = []
+    for p in products:
+        if p["id"] not in final:
+            continue
+        clean = {k:v for k,v in p.items() if k not in ("purchase_price","min_price","original_price",
+                 "individual_price","base_price","wholesale_price","retail_price","promo_price","percent",
+                 "discount_value","discount_label","discount_type","discount_description")}
+        public.append({**clean, "price":final[p["id"]], "final_prices":True, "discount_active":False,"discount_tiers":[]})
+    return public
+
+
+@router.post("/shop/prices")
+async def shop_prices(body: dict, user=Depends(get_current_user)):
+    ids = body.get("product_ids")
+    if not isinstance(ids,list) or len(ids)>1000 or any(not isinstance(key,str) for key in ids):
+        raise HTTPException(422,"Некорректные товары")
+    products=await db.products.find({"id":{"$in":ids}},{"_id":0,"id":1,"price":1}).to_list(len(ids) or 1)
+    return {"prices":{p["id"]:p["price"] for p in await storefront_products(products,user)}}
 
 
 # ==================== CATEGORIES ====================
@@ -180,8 +211,8 @@ async def delete_category(category_id: str, user=Depends(get_current_user)):
 
 # ==================== PRODUCTS ====================
 
-@router.get("/products/popular", response_model=List[ProductResponse])
-async def get_popular_products(limit: int = 6):
+@router.get("/products/popular", response_model=List[ProductResponse], response_model_exclude_unset=True)
+async def get_popular_products(limit: int = 6, user=Depends(optional_store_user)):
     """Get popular products based on order count.
 
     Pulls top product IDs by total ordered quantity, then filters by those
@@ -216,7 +247,7 @@ async def get_popular_products(limit: int = 6):
         products.extend(extras)
 
     gsync = await _global_stock_sync()
-    return [_public_product(_apply_availability(p, gsync)) for p in products]
+    return await storefront_products([_public_product(_apply_availability(p, gsync)) for p in products], user)
 
 
 
@@ -233,7 +264,7 @@ async def get_product_filters():
 
 
 @router.get("/products/new-summary")
-async def get_new_summary():
+async def get_new_summary(user=Depends(optional_store_user)):
     """Public endpoint: returns aggregate info about active 'Новинки' products for the catalog banner.
 
     Returns:
@@ -279,12 +310,12 @@ async def get_new_summary():
     return {
         "total_count": total_count,
         "earliest_until": earliest_until,
-        "featured": featured,
+        "featured": await storefront_products(featured,user),
     }
 
 
 @router.get("/products/discount-summary")
-async def get_discount_summary():
+async def get_discount_summary(user=Depends(optional_store_user)):
     """Public endpoint: returns aggregate info about active discounts for the catalog promo banner.
 
     Returns:
@@ -357,11 +388,11 @@ async def get_discount_summary():
         "total_count": total_count,
         "max_percent": max_percent,
         "earliest_until": earliest_until,
-        "featured": featured,
+        "featured": await storefront_products(featured,user),
     }
 
 
-@router.get("/products", response_model=List[ProductResponse])
+@router.get("/products", response_model=List[ProductResponse], response_model_exclude_unset=True)
 async def get_products(
     search: Optional[str] = None,
     category_id: Optional[str] = None,
@@ -373,7 +404,8 @@ async def get_products(
     price_max: Optional[float] = None,
     virtual_category: Optional[str] = None,  # "assortment" | "new" | "discounted"
     limit: int = Query(1000, ge=1, le=1000),
-    skip: int = Query(0, ge=0)
+    skip: int = Query(0, ge=0),
+    user=Depends(optional_store_user)
 ):
     query = {}
     if search:
@@ -434,11 +466,11 @@ async def get_products(
 
     products = await db.products.find(query, {"_id": 0}).sort([("created_at", -1), ("id", 1)]).skip(skip).limit(min(limit, 1000)).to_list(min(limit, 1000))
     gsync = await _global_stock_sync()
-    return [_public_product(_apply_availability(_ensure_new_status(p), gsync)) for p in products]
+    return await storefront_products([_public_product(_apply_availability(_ensure_new_status(p), gsync)) for p in products], user)
 
 
 @router.get("/products/search")
-async def search_products_autocomplete(q: str, limit: int = 8):
+async def search_products_autocomplete(q: str, limit: int = 8, user=Depends(optional_store_user)):
     """Quick search for autocomplete dropdown - searches by name and article"""
     if not q or len(q) < 2:
         return {"products": []}
@@ -453,11 +485,11 @@ async def search_products_autocomplete(q: str, limit: int = 8):
     
     products = await db.products.find(query, {"_id": 0}).limit(min(limit, 20)).to_list(20)
     gsync = await _global_stock_sync()
-    return {"products": [_public_product(_apply_availability(p, gsync)) for p in products]}
+    return {"products": await storefront_products([_public_product(_apply_availability(p, gsync)) for p in products], user)}
 
 
 @router.get("/products/search-with-alternatives")
-async def search_products_with_alternatives(search: str, limit: int = 50):
+async def search_products_with_alternatives(search: str, limit: int = 50, user=Depends(optional_store_user)):
     """Search products with exact matches first, then alternatives from cross_articles"""
     if not search:
         return {"exact": [], "alternatives": []}
@@ -487,14 +519,16 @@ async def search_products_with_alternatives(search: str, limit: int = 50):
     gsync = await _global_stock_sync()
     exact_out = [exact_match] if exact_match else name_matches
     return {
-        "exact": [_public_product(_apply_availability(p, gsync)) for p in exact_out],
-        "alternatives": [_public_product(_apply_availability(p, gsync)) for p in alternatives]
+        "exact": await storefront_products([_public_product(_apply_availability(p, gsync)) for p in exact_out], user),
+        "alternatives": await storefront_products([_public_product(_apply_availability(p, gsync)) for p in alternatives], user)
     }
 
 
 @router.get("/products/my-individual-prices")
 async def get_my_individual_prices(user=Depends(get_current_user)):
     """Return the authenticated user's approved individual (negotiated) prices."""
+    if await db.partner_members.find_one({"_id":user["id"],"partner_enabled":True},{"_id":1}):
+        return {"prices":{}}
     rows = await db.individual_prices.find(
         {"user_id": user["id"], "active": True}, {"_id": 0, "product_id": 1, "price": 1}
     ).to_list(1000)
@@ -502,13 +536,13 @@ async def get_my_individual_prices(user=Depends(get_current_user)):
 
 
 
-@router.get("/products/{product_id}", response_model=ProductResponse)
-async def get_product(product_id: str):
+@router.get("/products/{product_id}", response_model=ProductResponse, response_model_exclude_unset=True)
+async def get_product(product_id: str, user=Depends(optional_store_user)):
     product = await db.products.find_one({"id": product_id}, {"_id": 0})
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
     gsync = await _global_stock_sync()
-    return _public_product(_apply_availability(_ensure_new_status(product), gsync))
+    return (await storefront_products([_public_product(_apply_availability(_ensure_new_status(product), gsync))], user))[0]
 
 
 @router.post("/products", response_model=ProductResponse)
@@ -834,8 +868,8 @@ async def admin_bulk_products(payload: dict, user=Depends(get_current_user)):
     raise HTTPException(status_code=400, detail="Unknown action")
 
 
-@router.get("/products/{product_id}/related", response_model=List[ProductResponse])
-async def get_related_products(product_id: str, limit: int = 4):
+@router.get("/products/{product_id}/related", response_model=List[ProductResponse], response_model_exclude_unset=True)
+async def get_related_products(product_id: str, limit: int = 4, user=Depends(optional_store_user)):
     """Get related products from same category"""
     product = await db.products.find_one({"id": product_id}, {"_id": 0})
     if not product:
@@ -853,7 +887,7 @@ async def get_related_products(product_id: str, limit: int = 4):
         additional = await db.products.find(additional_query, {"_id": 0}).limit(limit - len(related)).to_list(limit)
         related.extend(additional)
     
-    return [_public_product(r) for r in related]
+    return await storefront_products([_public_product(r) for r in related], user)
 
 
 

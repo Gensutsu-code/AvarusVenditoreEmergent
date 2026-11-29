@@ -158,6 +158,7 @@ class ProductUpdate(BaseModel):
     new_until: Optional[str] = None
 
 class ProductResponse(BaseModel):
+    final_prices: Optional[bool] = None
     id: str
     name: str
     article: str
@@ -226,6 +227,7 @@ class CartItem(BaseModel):
     quantity: int = Field(gt=0, le=100000)
 
 class CartItemResponse(BaseModel):
+    total: Optional[float] = None
     product_id: str
     name: str
     article: str
@@ -249,6 +251,8 @@ class CartItemResponse(BaseModel):
 # ==================== ORDER MODELS ====================
 
 class OrderCreate(BaseModel):
+    request_id: Optional[str] = Field(default=None, min_length=8, max_length=128)
+    delivery_method: str = Field(default="delivery", pattern="^(delivery|pickup)$")
     full_name: str
     address: str
     phone: str
@@ -381,7 +385,8 @@ class PromoBannerUpdate(BaseModel):
     enabled: bool
     text: str
     link: Optional[str] = None
-    bg_color: Optional[str] = "#f97316"
+    bg_color: Optional[str] = "#e8f7f0"
+    repeat_interval_minutes: int = Field(default=1440, ge=1, le=9_007_199_254_740_991)
     height: Optional[int] = 40
     image: Optional[str] = None
     image_position: Optional[str] = "left"

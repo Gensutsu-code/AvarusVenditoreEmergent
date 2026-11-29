@@ -317,7 +317,7 @@ function NewFeaturedCard({ p, clickable }) {
         </h3>
         <div className="mt-auto flex items-baseline gap-1.5 flex-wrap">
           <span className="font-bold text-emerald-600 text-sm">
-            {Math.round(price).toLocaleString('ru-RU')}{' '}
+            {price.toLocaleString('ru-RU')}{' '}
             <span className="text-[10px] text-slate-400 font-normal">₽</span>
           </span>
         </div>

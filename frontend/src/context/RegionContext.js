@@ -4,11 +4,7 @@ import { useAuth } from './AuthContext';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
-const DEFAULT_DELIVERY = {
-  in_region: { label: 'В наличии в вашем регионе', color: '#16a34a', days_min: 1, days_max: 1 },
-  other_region: { label: 'В наличии на другом складе', color: '#eab308', days_min: 3, days_max: 7 },
-  out_of_stock: { label: 'Под заказ', color: '#dc2626', days_min: 7, days_max: 21 },
-};
+import { DEFAULT_DELIVERY } from '../lib/deliveryDefaults';
 
 const RegionContext = createContext(null);
 
@@ -24,8 +20,16 @@ export const RegionProvider = ({ children }) => {
   const [deliverySettings, setDeliverySettings] = useState(DEFAULT_DELIVERY);
 
   useEffect(() => {
-    axios.get(`${API}/regions`).then(r => setRegions(r.data?.regions || [])).catch(() => {});
-    axios.get(`${API}/delivery-display`).then(r => setDeliverySettings({ ...DEFAULT_DELIVERY, ...(r.data || {}) })).catch(() => {});
+    const loadRegions = () => axios.get(`${API}/regions`).then(r => setRegions(r.data?.regions || [])).catch(() => {});
+    const loadDelivery = () => axios.get(`${API}/delivery-display`).then(r => setDeliverySettings({ ...DEFAULT_DELIVERY, ...(r.data || {}) })).catch(() => {});
+    loadRegions();
+    loadDelivery();
+    window.addEventListener('avopt:warehouses-changed', loadRegions);
+    window.addEventListener('avopt:delivery-settings-changed', loadDelivery);
+    return () => {
+      window.removeEventListener('avopt:warehouses-changed', loadRegions);
+      window.removeEventListener('avopt:delivery-settings-changed', loadDelivery);
+    };
   }, []);
 
   // Seed region from profile when user logs in and none chosen locally

@@ -79,14 +79,48 @@ async def _recent_fails(key: str) -> int:
     return await db.login_attempts.count_documents({"key": key, "at": {"$gt": since}})
 
 
+async def _account(identity):
+    if not identity:
+        return None
+    key = "email" if "@" in identity else "login"
+    account = await db.users.find_one({key:identity})
+    if not account and identity.lower() != identity:
+        account = await db.users.find_one({key:identity.lower()})
+    if not account and key == "login":
+        # Existing AVOPT installs also allow a bare username in the email field.
+        account = await db.users.find_one({"email":identity})
+    return account
+
+
+def _password_matches(account, supplied):
+    if not account or not isinstance(account.get("password"),str):
+        return False
+    try:
+        return verify_password(supplied,account["password"])
+    except (TypeError, ValueError):
+        return False
+
+
 @router.post("/login")
 async def login(data: UserLogin, response: Response, request: Request):
-    email = data.email.strip().lower()
+    identity = data.email.strip()
+    private = identity.lower().startswith("part-")
+    account_login = identity[5:] if private else identity
+    email = account_login.lower()
     ip = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (request.client.host if request.client else "")
     if await _recent_fails(f"{email}|{ip}") >= LOGIN_MAX_FAILS or await _recent_fails(email) >= LOGIN_MAX_FAILS_PER_EMAIL:
         raise HTTPException(status_code=429, detail="Слишком много попыток входа. Попробуйте через 15 минут.")
-    user = await db.users.find_one({"email": data.email})
-    if not user or not verify_password(data.password, user["password"]):
+    # A legacy literal login beginning with part- keeps its original credentials.
+    literal = await _account(identity) if private else None
+    if literal and _password_matches(literal,data.password):
+        private = False
+        user = literal
+    else:
+        user = await _account(account_login)
+    member = None
+    if user and private and user.get("role", "user") == "user":
+        member = await db.partner_members.find_one({"_id": user["id"], "partner_enabled": True}, {"access_epoch": 1})
+    if not user or user.get("blocked") or not _password_matches(user,data.password) or (private and not member):
         now = datetime.now(timezone.utc)
         await db.login_attempts.insert_many([{"key": f"{email}|{ip}", "at": now}, {"key": email, "at": now}])
         raise HTTPException(status_code=401, detail="Invalid credentials")
@@ -95,7 +129,7 @@ async def login(data: UserLogin, response: Response, request: Request):
     if user.get("blocked"):
         raise HTTPException(status_code=401, detail="Invalid credentials")
     
-    token = create_token(user["id"], user.get("auth_version", 0))
+    token = create_token(user["id"], user.get("auth_version", 0), partner_epoch=member.get("access_epoch", 0) if member else None)
     set_auth_cookie(response, token)
     return {
         "token": token, 
@@ -104,7 +138,7 @@ async def login(data: UserLogin, response: Response, request: Request):
             "email": user["email"], 
             "name": user["name"], 
             "phone": user.get("phone"), 
-            "role": user.get("role", "user"), 
+            "role": "partner" if private else user.get("role", "user"),
             "address": user.get("address"), 
             "address_comment": user.get("address_comment"), 
             "avatar_url": user.get("avatar_url")
@@ -120,7 +154,7 @@ async def logout(response: Response):
 
 @router.get("/me", response_model=UserResponse)
 async def get_me(user=Depends(get_current_user)):
-    return user
+    return {**user, "role": "partner"} if user.get("partner_mode") else user
 
 
 @router.put("/profile")
@@ -209,7 +243,10 @@ FRONTEND_URL = os.environ.get("FRONTEND_URL", "")
 
 @router.post("/forgot-password")
 async def forgot_password(data: ForgotPasswordRequest):
-    email = data.email.strip().lower()
+    identity = data.email.strip()
+    private = identity.lower().startswith("part-")
+    account_login = identity[5:] if private else identity
+    email = account_login.lower()
     if not email:
         raise HTTPException(status_code=400, detail="Email обязателен")
 

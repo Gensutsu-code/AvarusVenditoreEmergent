@@ -1,42 +1,126 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
-import { Package, Search, Pencil, Trash2, Save, X, Clock, CheckCircle, XCircle, ChevronDown, ChevronLeft, ChevronRight, User, Phone, MapPin, Calendar, CreditCard, RefreshCw, AlertTriangle, Check, RotateCcw, Plus, GitMerge, PackageCheck, CircleDashed, Gift, FileSpreadsheet } from 'lucide-react';
+import { ORDER_STATUSES as COMMON_STATUSES, getWorkspacePreferences } from '../lib/workspacePreferences';
+import { Package, Search, Pencil, Trash2, Save, X, CheckCircle, XCircle, ChevronDown, ChevronLeft, ChevronRight, User, Phone, MapPin, Calendar, RefreshCw, AlertTriangle, Check, RotateCcw, Plus, GitMerge, PackageCheck } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { useAuth } from '../context/AuthContext';
 import { toast } from 'sonner';
 import AdminCardPayment from '../components/AdminCardPayment';
+import { SaveAdminList } from '../components/admin/AdminSavedLists';
+import { OrderConnections, orderListPosition } from '../components/admin/OrderConnections';
 import { motion, AnimatePresence } from 'framer-motion';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
-
 const ORDER_STATUSES = [
-  { value: 'pending', label: 'Ожидает', color: 'bg-amber-100 text-amber-700 border-amber-200', icon: Clock },
-  { value: 'processing', label: 'Обработка', color: 'bg-blue-100 text-blue-700 border-blue-200', icon: Package },
-  { value: 'partially_fulfilled', label: 'Частично выполнен', color: 'bg-violet-100 text-violet-700 border-violet-200', icon: CircleDashed },
-  { value: 'completed', label: 'Выполнен', color: 'bg-emerald-100 text-emerald-700 border-emerald-200', icon: CheckCircle },
-  { value: 'cancelled', label: 'Отменён', color: 'bg-rose-100 text-rose-700 border-rose-200', icon: XCircle }
+  ...COMMON_STATUSES,
+  {value:'partially_returned',label:'Частичный возврат',color:'bg-amber-100 text-amber-800 border-amber-200',icon:RotateCcw},
+  {value:'returned',label:'Возвращён',color:'bg-slate-100 text-slate-700 border-slate-200',icon:RotateCcw},
 ];
 
 const MERGEABLE_STATUSES = new Set(['pending', 'processing', 'partially_fulfilled']);
 
-export default function AdminOrdersPage() {
+const ORDER_DOCUMENTS = [
+  { path: 'invoice', label: 'Счёт', format: 'docx' },
+  { path: 'return-document', label: 'Акт возврата', format: 'docx' },
+  { path: 'invoice/docx', label: 'Товарная накладная', format: 'docx' },
+  { path: 'invoice/pdf', label: 'Товарная накладная', format: 'pdf' },
+  { path: 'receipt/docx', label: 'Чек', format: 'docx' },
+  { path: 'receipt/pdf', label: 'Чек', format: 'pdf' },
+];
+const INVOICE_DOCUMENTS = ORDER_DOCUMENTS.filter(doc=>doc.path.startsWith('invoice/'));
+const PAYMENT_METHODS = { cash: 'Наличные', card: 'Карта', crypto: 'Криптовалюта', balance: 'С баланса', deferral: 'В отсрочку' };
+const PAYMENT_STATUSES = { paid: 'Оплачен', awaiting_payment: 'Ожидает оплаты', pending: 'Ожидает оплаты', awaiting_confirmation: 'Ожидает подтверждения', crypto_pending: 'Ожидает подтверждения' };
+
+const QUEUE_LABELS = {
+  payments: 'Нет заказов, ожидающих оплаты',
+  shipments: 'Нет заказов к отгрузке',
+  documents: 'Нет заказов с документами',
+  certificates: 'Нет заказов с сертификатами Ozon',
+};
+
+const workOperations = {paid_open: 'Оплачено, но не собрано', delivery_today: 'Доставка сегодня'};
+const moscowDay = date => new Intl.DateTimeFormat('sv-SE', {timeZone:'Europe/Moscow'}).format(date);
+function matchesOperation(order, operation) {
+  if (!operation) return true;
+  if (!MERGEABLE_STATUSES.has(order.status)) return false;
+  if (operation === 'paid_open') return order.payment_status === 'paid' || order.card_status === 'confirmed';
+  const date = order.scheduled_delivery_at || order.delivery_date || order.scheduled_delivery_date;
+  if (order.delivery_method === 'pickup' || !date) return false;
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : !Number.isNaN(Date.parse(date)) && moscowDay(new Date(date));
+  return day === moscowDay(new Date());
+}
+function queueIncludes(order, mode, operation) {
+  if (!matchesOperation(order, operation)) return false;
+  if (mode === 'certificates') return Number(order.ozon_certificate) > 0;
+  if (mode === 'shipments') return MERGEABLE_STATUSES.has(order.status);
+  if (mode !== 'payments') return true;
+  if (order.status === 'cancelled') return false;
+  return ['awaiting_requisites', 'awaiting_payment', 'receipt_uploaded'].includes(order.card_status)
+    || ['awaiting_payment', 'awaiting_confirmation', 'crypto_pending'].includes(order.payment_status);
+}
+
+// The orders API supports a single status, but has no payment/certificate filter.
+// Scan its paged result before slicing a specialised queue so matches on later pages remain accessible.
+async function loadQueue(params, mode, operation, signal) {
+  const pageSize = 200;
+  const matches = new Map();
+  let managers = [];
+  let page = 1;
+  let total;
+  do {
+    const res = await axios.get(`${API}/admin/orders`, { params: { ...params, page, page_size: pageSize }, signal });
+    const rows = Array.isArray(res.data) ? res.data : res.data.items || [];
+    total = Array.isArray(res.data) ? rows.length : res.data.total;
+    managers = res.data.managers || [];
+    rows.filter(order => queueIncludes(order, mode, operation)).forEach(order => matches.set(order.id, order));
+    if (!rows.length || Array.isArray(res.data)) break;
+    page += 1;
+  } while ((page - 1) * pageSize < total);
+  return { items: [...matches.values()], managers };
+}
+
+export default function AdminOrdersPage({ mode = 'orders', orderId = '', returnId, initialStatus = 'all' }) {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [managerFilter, setManagerFilter] = useState('all');
-  const [page, setPage] = useState(1);
-  const PAGE_SIZE = 50;
+  const location = useLocation();
+  const [params,setParams] = useSearchParams();
+  const debouncedSearch = orderId || params.get('q') || params.get('search') || '';
+  const [searchQuery,setSearchQuery] = useState(debouncedSearch);
+  const searchTimer = useRef();
+  const statusFilter = initialStatus === 'all' || ORDER_STATUSES.some(s => s.value === initialStatus) ? initialStatus : 'all';
+  const managerFilter = params.get('manager') || 'all';
+  const page = Math.max(1,parseInt(params.get('page'),10) || 1);
+  const operation = mode==='orders' && Object.hasOwn(workOperations,params.get('operation')) ? params.get('operation') : '';
+  const back = useRef(orderListPosition(location.state?.restoreOrderList || location.key));
+  function changeFilters(changes) {
+    clearTimeout(searchTimer.current);
+    const next = new URLSearchParams(params);
+    next.set('sub',mode);
+    for (const [key,value] of Object.entries(changes)) {
+      if (value===undefined || value==='') next.delete(key); else next.set(key,value);
+    }
+    if (!Object.hasOwn(changes,'page')) next.delete('page');
+    setParams(next,{replace:true});
+  }
+  function searchChanged(value) {
+    setSearchQuery(value);
+    clearTimeout(searchTimer.current);
+    searchTimer.current=setTimeout(()=>changeFilters({q:value.trim(),search:'',orderId:'',order:''}),350);
+  }
+  useEffect(()=>{setSearchQuery(debouncedSearch);},[debouncedSearch]);
+  useEffect(()=>()=>clearTimeout(searchTimer.current),[]);
+  const [pageSize] = useState(() => Number(getWorkspacePreferences('orders').pageSize));
   const [total, setTotal] = useState(0);
-  const [statusCounts, setStatusCounts] = useState({});
-  const [totalRevenue, setTotalRevenue] = useState(0);
+  const [error, setError] = useState(false);
+  const scopedQueue = !orderId && (Boolean(operation) || ['shipments', 'payments', 'certificates'].includes(mode));
   const [managersList, setManagersList] = useState([]);
-  const [expandedOrders, setExpandedOrders] = useState({});
+  const [expandedOrders, setExpandedOrders] = useState(()=>back.current ? {[back.current.id]:true} : {});
+  const requestedOrder = useRef(orderId);
+  const requestPage = scopedQueue ? 1 : page;
   const [editingOrderId, setEditingOrderId] = useState(null);
   const [editData, setEditData] = useState({});
   const [productSearch, setProductSearch] = useState('');
@@ -48,19 +132,6 @@ export default function AdminOrdersPage() {
   // Partial fulfillment state
   const [fulfillModal, setFulfillModal] = useState(null); // { order, draft: [{product_id, name, quantity, quantity_fulfilled, price}] }
   const [fulfilling, setFulfilling] = useState(false);
-
-  // Debounce the search box so every keystroke doesn't trigger a server request. Reset to
-  // page 1 in the SAME state update as the debounced value (not a separate effect) so the
-  // fetch effect below only ever fires once per change instead of once-at-old-page then
-  // again-at-page-1 — that double fire was a real race where the stale, first response
-  // could arrive last and wipe out the correct, filtered result.
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setDebouncedSearch(searchQuery);
-      setPage(1);
-    }, 350);
-    return () => clearTimeout(t);
-  }, [searchQuery]);
 
   useEffect(() => {
     if (authLoading) return;
@@ -77,26 +148,42 @@ export default function AdminOrdersPage() {
   // Guards against an older, slower request's response overwriting a newer one.
   const requestSeqRef = useRef(0);
 
+  const abortRef = useRef(null);
   const fetchOrders = useCallback(async () => {
     const seq = ++requestSeqRef.current;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      const params = { page, page_size: PAGE_SIZE };
+      const params = {};
       if (debouncedSearch) params.search = debouncedSearch;
       if (statusFilter !== 'all') params.status = statusFilter;
       if (managerFilter !== 'all') params.manager_id = managerFilter;
-      const res = await axios.get(`${API}/admin/orders`, { params });
-      if (seq !== requestSeqRef.current) return; // a newer request has since been fired
-      setOrders(res.data.items || []);
-      setTotal(res.data.total || 0);
-      setStatusCounts(res.data.status_counts || {});
-      setTotalRevenue(res.data.total_revenue || 0);
-      setManagersList(res.data.managers || []);
+      let data;
+      if (scopedQueue) {
+        data = await loadQueue(params, mode, operation, controller.signal);
+      } else {
+        const res = await axios.get(`${API}/admin/orders`, { params: { ...params, page: requestPage, page_size: pageSize }, signal: controller.signal });
+        data = Array.isArray(res.data) ? { items: res.data, total: res.data.length } : res.data;
+      }
+      if (seq !== requestSeqRef.current || controller.signal.aborted) return;
+      const items = orderId ? (data.items || []).filter(row=>row.id===orderId || row.order_number===orderId) : data.items || [];
+      setOrders(items);
+      if (requestedOrder.current && items.length === 1 && (items[0].id===requestedOrder.current || items[0].order_number===requestedOrder.current)) {
+        setExpandedOrders({ [items[0].id]: true });
+        requestedOrder.current = '';
+      }
+      setTotal(orderId ? items.length : scopedQueue ? data.items.length : data.total || 0);
+      setManagersList(data.managers || []);
+      setError(false);
     } catch (err) {
-      console.error('Failed to fetch orders', err);
+      if (!controller.signal.aborted && seq === requestSeqRef.current) setError(true);
     } finally {
-      if (seq === requestSeqRef.current) setLoading(false);
+      if (!controller.signal.aborted && seq === requestSeqRef.current) setLoading(false);
     }
-  }, [page, debouncedSearch, statusFilter, managerFilter]);
+  }, [requestPage, debouncedSearch, statusFilter, managerFilter, mode, scopedQueue, pageSize, operation, orderId]);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
 
   // Keep the latest fetchOrders in a ref so the 10s poll always uses fresh filters/page
   // without re-creating the interval on every filter change.
@@ -110,9 +197,9 @@ export default function AdminOrdersPage() {
 
   useEffect(() => {
     if (!user || user.role !== 'admin') return;
-    const interval = setInterval(() => fetchOrdersRef.current(), 10000);
+    const interval = setInterval(() => { if (!document.hidden) fetchOrdersRef.current(); }, scopedQueue ? 60000 : 10000);
     return () => clearInterval(interval);
-  }, [user]);
+  }, [user, scopedQueue]);
 
   const formatPrice = (price) => new Intl.NumberFormat('ru-RU').format(price);
   const formatDate = (dateStr) => {
@@ -125,14 +212,14 @@ export default function AdminOrdersPage() {
 
   const getStatusInfo = (status) => ORDER_STATUSES.find(s => s.value === status) || ORDER_STATUSES[0];
 
-  const handleStatusChange = async (orderId, newStatus) => {
+  const handleStatusChange = async (orderId, newStatus, details = {}) => {
     try {
-      await axios.put(`${API}/admin/orders/${orderId}`, { status: newStatus });
+      await axios.put(`${API}/admin/orders/${orderId}`, { status: newStatus, ...details });
       setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o));
       fetchOrders(); // refresh counts/revenue/total now that a status actually changed
       toast.success('Статус обновлён');
     } catch (err) {
-      toast.error('Ошибка обновления статуса');
+      toast.error(err.response?.data?.detail || 'Ошибка обновления статуса');
     }
   };
 
@@ -147,31 +234,27 @@ export default function AdminOrdersPage() {
     }
   };
 
-  const downloadReturnDoc = async (orderId) => {
+  const downloadOrderDocument = async (id, doc) => {
     try {
-      const res = await axios.get(`${API}/admin/orders/${orderId}/return-document`, { responseType: 'blob' });
-      const url = window.URL.createObjectURL(new Blob([res.data]));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Акт_возврата_${orderId.slice(0, 8)}.docx`;
-      document.body.appendChild(a); a.click(); a.remove();
-      window.URL.revokeObjectURL(url);
-    } catch (err) {
-      toast.error('Ошибка скачивания документа на возврат');
-    }
-  };
-
-  const downloadInvoice = async (orderId) => {
-    try {
-      const res = await axios.get(`${API}/admin/orders/${orderId}/invoice`, { responseType: 'blob' });
-      const url = window.URL.createObjectURL(new Blob([res.data]));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `Счет_${orderId.slice(0, 8)}.docx`;
-      document.body.appendChild(a); a.click(); a.remove();
-      window.URL.revokeObjectURL(url);
-    } catch (err) {
-      toast.error('Ошибка скачивания счёта');
+      const selectedReturn = doc.path === 'return-document' && id === orderId && returnId;
+      const res = await axios.get(`${API}/admin/orders/${encodeURIComponent(id)}/${doc.path}`, {
+        responseType: 'blob',
+        params: selectedReturn ? { return_id: selectedReturn } : undefined,
+      });
+      if (!(res.data instanceof Blob) || !res.data.size) {
+        toast.error('Не удалось получить документ');
+        return;
+      }
+      const url = URL.createObjectURL(res.data);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${doc.label}_${(selectedReturn || id).slice(0, 8)}.${doc.format}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error('Не удалось скачать документ');
     }
   };
 
@@ -219,7 +302,6 @@ export default function AdminOrdersPage() {
   const handleSaveOrder = async (orderId) => {
     try {
       const res = await axios.put(`${API}/admin/orders/${orderId}`, {
-        status: editData.status,
         full_name: editData.full_name,
         address: editData.address,
         phone: editData.phone,
@@ -389,21 +471,22 @@ export default function AdminOrdersPage() {
 
   // Filtering/search now happens server-side (see fetchOrders) — `orders` is already just
   // the current, filtered page.
-  const filteredOrders = orders;
+  const filteredOrders = scopedQueue ? orders.slice((page - 1) * pageSize, page * pageSize) : orders;
   const orderManagers = managersList.map((m) => [m.id, m.name]);
 
-  // The "Всего" card and header always show the grand total across all orders (matching the
-  // other cards, which are also global), not the currently filtered count — `total` itself
-  // is kept separate and only used to drive pagination for whatever is currently filtered.
-  const grandTotal = Object.values(statusCounts).reduce((a, b) => a + b, 0);
-  const stats = {
-    total: grandTotal,
-    pending: statusCounts.pending || 0,
-    processing: statusCounts.processing || 0,
-    completed: statusCounts.completed || 0,
-    totalRevenue
-  };
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  useEffect(()=>{
+    if (loading || !back.current) return;
+    const position=back.current;
+    const frame=requestAnimationFrame(()=>window.scrollTo(0,position.y));
+    const timer=setTimeout(()=>{window.scrollTo(0,position.y);back.current=null;},350);
+    return ()=>{cancelAnimationFrame(frame);clearTimeout(timer);};
+  },[loading]);
+  const preset = new URLSearchParams({sub:mode});
+  if (searchQuery.trim()) preset.set('q',searchQuery.trim());
+  if (mode==='orders' || statusFilter!=='all') preset.set('status',statusFilter);
+  if (managerFilter!=='all') preset.set('manager',managerFilter);
+  if (operation) preset.set('operation',operation);
 
 
   if (authLoading || loading) {
@@ -418,110 +501,53 @@ export default function AdminOrdersPage() {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-teal-50/30 to-emerald-50/20" data-testid="admin-orders-page">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Header */}
-        <motion.div className="flex items-center justify-between mb-8" initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }}>
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-teal-500 to-emerald-500 flex items-center justify-center shadow-lg shadow-teal-500/20">
-              <Package className="w-6 h-6 text-white" />
-            </div>
-            <div>
-              <h1 className="text-2xl md:text-3xl font-bold tracking-tight uppercase bg-gradient-to-r from-teal-600 to-emerald-600 bg-clip-text text-transparent">
-                Управление заказами
-              </h1>
-              <p className="text-sm text-slate-500">Всего {grandTotal} заказов{total !== grandTotal ? ` (найдено: ${total})` : ''}</p>
-            </div>
-          </div>
-          <Button variant="outline" size="sm" onClick={fetchOrders} className="border-teal-200 text-teal-600 hover:bg-teal-50 hover:border-teal-300 rounded-xl">
-            <RefreshCw className="w-4 h-4 mr-2" />
-            Обновить
-          </Button>
-        </motion.div>
-
-        {/* Stats */}
-        <motion.div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-          <div className="bg-white/80 backdrop-blur-sm rounded-2xl border border-slate-200/50 p-4 shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-slate-100 flex items-center justify-center"><Package className="w-5 h-5 text-slate-600" /></div>
-              <div>
-                <p className="text-slate-500 text-xs uppercase font-medium">Всего</p>
-                <p className="text-2xl font-bold text-slate-800">{stats.total}</p>
-              </div>
-            </div>
-          </div>
-          <div className="bg-amber-50/80 backdrop-blur-sm rounded-2xl border border-amber-200/50 p-4 shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-amber-100 flex items-center justify-center"><Clock className="w-5 h-5 text-amber-600" /></div>
-              <div>
-                <p className="text-amber-600 text-xs uppercase font-medium">Ожидают</p>
-                <p className="text-2xl font-bold text-amber-700">{stats.pending}</p>
-              </div>
-            </div>
-          </div>
-          <div className="bg-blue-50/80 backdrop-blur-sm rounded-2xl border border-blue-200/50 p-4 shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-blue-100 flex items-center justify-center"><Package className="w-5 h-5 text-blue-600" /></div>
-              <div>
-                <p className="text-blue-600 text-xs uppercase font-medium">В обработке</p>
-                <p className="text-2xl font-bold text-blue-700">{stats.processing}</p>
-              </div>
-            </div>
-          </div>
-          <div className="bg-emerald-50/80 backdrop-blur-sm rounded-2xl border border-emerald-200/50 p-4 shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-emerald-100 flex items-center justify-center"><CheckCircle className="w-5 h-5 text-emerald-600" /></div>
-              <div>
-                <p className="text-emerald-600 text-xs uppercase font-medium">Доставлено</p>
-                <p className="text-2xl font-bold text-emerald-700">{stats.completed}</p>
-              </div>
-            </div>
-          </div>
-          <div className="bg-gradient-to-br from-teal-50 to-emerald-50 backdrop-blur-sm rounded-2xl border border-teal-200/50 p-4 shadow-sm">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-teal-500 to-emerald-500 flex items-center justify-center"><CreditCard className="w-5 h-5 text-white" /></div>
-              <div>
-                <p className="text-teal-600 text-xs uppercase font-medium">Выручка</p>
-                <p className="text-xl font-bold bg-gradient-to-r from-teal-600 to-emerald-600 bg-clip-text text-transparent">{formatPrice(stats.totalRevenue)} ₽</p>
-              </div>
-            </div>
-          </div>
-        </motion.div>
-
+    <div className="w-full" data-testid="admin-orders-page">
+      <div className="w-full">
         {/* Filters */}
         <motion.div className="bg-white/80 backdrop-blur-sm rounded-2xl border border-slate-200/50 shadow-sm mb-6" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
-          <div className="p-4 flex flex-col sm:flex-row gap-4">
-            <div className="relative flex-1">
+          <div className="p-4 flex flex-wrap items-center gap-3">
+            <div className="relative min-w-[min(100%,15rem)] flex-1">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-              <Input placeholder="Поиск по номеру, имени, телефону..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} className="pl-10 rounded-xl border-slate-200 focus:border-teal-400" />
+              <Input placeholder="Поиск по номеру, имени, телефону..." value={searchQuery} onChange={(e) => searchChanged(e.target.value)} className="pl-10 rounded-xl border-slate-200 focus:border-teal-400" />
             </div>
-            <select value={managerFilter} onChange={(e) => { setManagerFilter(e.target.value); setPage(1); }} className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 focus:outline-none focus:border-teal-400" data-testid="orders-manager-filter">
+            <select value={managerFilter} onChange={(e) => { changeFilters({manager:e.target.value==='all'?'':e.target.value,q:searchQuery.trim()}); }} className="h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 focus:outline-none focus:border-teal-400" data-testid="orders-manager-filter">
               <option value="all">Все менеджеры</option>
               <option value="none">Без менеджера</option>
               {orderManagers.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
             </select>
-            <div className="flex gap-2 flex-wrap">
-              <Button variant={statusFilter === 'all' ? 'default' : 'outline'} size="sm" onClick={() => { setStatusFilter('all'); setPage(1); }} className={`rounded-xl ${statusFilter === 'all' ? 'bg-gradient-to-r from-teal-500 to-emerald-500 border-0' : 'border-slate-200'}`}>
+            {mode === 'orders' && <div className="flex gap-2 flex-wrap">
+              <Button variant={statusFilter === 'all' ? 'default' : 'outline'} size="sm" onClick={() => { changeFilters({status:'all',q:searchQuery.trim()}); }} className={`rounded-xl ${statusFilter === 'all' ? 'bg-gradient-to-r from-teal-500 to-emerald-500 border-0' : 'border-slate-200'}`}>
                 Все
               </Button>
               {ORDER_STATUSES.map(status => (
-                <Button key={status.value} variant={statusFilter === status.value ? 'default' : 'outline'} size="sm" onClick={() => { setStatusFilter(status.value); setPage(1); }} className={`rounded-xl ${statusFilter === status.value ? status.color : 'border-slate-200'}`}>
+                <Button key={status.value} variant={statusFilter === status.value ? 'default' : 'outline'} size="sm" onClick={() => { changeFilters({status:status.value,q:searchQuery.trim()}); }} className={`rounded-xl ${statusFilter === status.value ? status.color : 'border-slate-200'}`}>
                   {status.label}
                 </Button>
               ))}
-            </div>
+            </div>}
+            <Button size="sm" variant="outline" onClick={fetchOrders} aria-label="Обновить список" title="Обновить список"><RefreshCw className="h-4 w-4" /></Button>
           </div>
+          {!orderId && <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 px-4 py-3">
+            {mode==='orders' && <label className="flex flex-wrap items-center gap-2 text-sm text-slate-600">Рабочий фильтр
+              <select value={operation} onChange={e=>changeFilters({operation:e.target.value,q:searchQuery.trim()})} className="rounded-lg border border-slate-200 px-3 py-2 text-slate-800">
+                <option value="">Все заказы</option>
+                {Object.entries(workOperations).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+              </select></label>}
+            <SaveAdminList href={'/admin/orders?'+preset} suggestedName={workOperations[operation] || ''}/>
+          </div>}
         </motion.div>
 
         {/* Orders List */}
         <div className="space-y-4">
           <AnimatePresence>
-            {filteredOrders.length === 0 ? (
+            {error ? (
+              <p role="alert" className="rounded-xl border bg-white p-6 text-slate-700">Не удалось загрузить заказы. <button className="underline" onClick={fetchOrders}>Повторить</button></p>
+            ) : filteredOrders.length === 0 ? (
               <motion.div className="bg-white/80 backdrop-blur-sm rounded-2xl border border-slate-200/50 p-12 text-center" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
                 <div className="w-16 h-16 rounded-2xl bg-slate-100 flex items-center justify-center mx-auto mb-4">
                   <Package className="w-8 h-8 text-slate-400" />
                 </div>
-                <p className="text-slate-500">Заказы не найдены</p>
+                <p className="text-slate-500">{QUEUE_LABELS[mode] || 'Заказы не найдены'}</p>
               </motion.div>
             ) : (
               filteredOrders.map((order, index) => {
@@ -532,6 +558,45 @@ export default function AdminOrdersPage() {
                 const currentItems = isEditing ? editData.items : order.items;
                 const currentTotal = isEditing ? calculateTotal(editData.items) : order.total;
                 
+                if (mode !== 'orders') {
+                  return (
+                    <section key={order.id} className="rounded-xl border border-slate-200 bg-white p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <Link className="font-semibold text-teal-800 hover:underline" to={`/admin/orders?sub=orders&orderId=${encodeURIComponent(order.id)}`}>Заказ #{order.order_number || order.id.slice(0, 8)}</Link>
+                          <p className="text-sm text-slate-600">{order.full_name || order.customer_name} · {formatDate(order.created_at)}</p>
+                        </div>
+                        <span className="font-semibold">{formatPrice(currentTotal)} ₽</span>
+                      </div>
+                      {mode === 'payments' && <div className="mt-3">
+                        <AdminCardPayment order={order} onUpdate={fetchOrders} />
+                        {order.payment_status === 'crypto_pending' && order.crypto_tx_hash ? (
+                          <div className="space-y-2 text-sm">
+                            <p className="break-all">{order.crypto_chain} · {order.crypto_tx_hash}</p>
+                            <Button size="sm" onClick={async () => {
+                              try {
+                                await axios.put(`${API}/admin/orders/${order.id}/confirm-crypto`);
+                                toast.success('Оплата подтверждена');
+                                await fetchOrders();
+                              } catch { toast.error('Не удалось подтвердить оплату'); }
+                            }}>Подтвердить криптооплату</Button>
+                          </div>
+                        ) : !order.card_status && <p className="text-sm text-slate-600">{PAYMENT_METHODS[order.payment_method] || 'Способ оплаты не указан'} · {PAYMENT_STATUSES[order.payment_status] || 'Статус оплаты не указан'}</p>}
+                      </div>}
+                      {mode === 'shipments' && <Button className="mt-3" size="sm" onClick={() => openFulfillModal(order)}><PackageCheck className="mr-2 h-4 w-4" />Отгрузить</Button>}
+                      {mode === 'documents' && <div className="mt-3 flex flex-wrap gap-2">
+                        {(params.get('kind')==='invoice' ? INVOICE_DOCUMENTS : ORDER_DOCUMENTS).map(doc => (
+                          <Button key={doc.path} variant="outline" size="sm" onClick={() => downloadOrderDocument(order.id, doc)}>
+                            {doc.label} · {doc.format === 'docx' ? 'Word' : 'PDF'}
+                          </Button>
+                        ))}
+                      </div>}
+                      {mode === 'certificates' && <Button className="mt-3" variant="outline" size="sm" onClick={() => toggleOzonCertificate(order)}>
+                        {order.ozon_certificate_issued ? 'Снять отметку о выдаче' : 'Отметить сертификат выданным'} · {formatPrice(order.ozon_certificate)} ₽
+                      </Button>}
+                    </section>
+                  );
+                }
                 return (
                   <motion.div 
                     key={order.id} 
@@ -562,23 +627,12 @@ export default function AdminOrdersPage() {
                           </div>
                           <div>
                             <div className="flex items-center gap-2">
-                              <span className="font-mono font-bold text-slate-800">#{order.id?.slice(0, 8)}</span>
+                              <span className="font-mono font-bold text-slate-800">#{order.order_number || order.id?.slice(0, 8)}</span>
                               <span className={`px-2.5 py-1 rounded-lg text-xs font-medium border ${statusInfo.color}`}>{statusInfo.label}</span>
                               {order.awaiting_confirmation && (
                                 <span className="px-2.5 py-1 rounded-lg text-xs font-medium bg-orange-100 text-orange-700 border border-orange-200 flex items-center gap-1">
                                   <AlertTriangle className="w-3 h-3" /> Ожидает подтверждения
                                 </span>
-                              )}
-                              {order.ozon_certificate > 0 && (
-                                <button
-                                  onClick={(e) => { e.stopPropagation(); toggleOzonCertificate(order); }}
-                                  className={`px-2.5 py-1 rounded-lg text-xs font-medium border flex items-center gap-1 transition-colors ${order.ozon_certificate_issued ? 'bg-emerald-50 text-emerald-600 border-emerald-200' : 'bg-indigo-100 text-indigo-700 border-indigo-200 hover:bg-indigo-200'}`}
-                                  data-testid={`ozon-cert-badge-${order.id}`}
-                                  title={order.ozon_certificate_issued ? 'Сертификат выдан (нажмите чтобы отменить)' : 'Нажмите, когда выдадите сертификат'}
-                                >
-                                  <Gift className="w-3 h-3" />
-                                  {order.ozon_certificate_issued ? `Серт. Ozon выдан: ${formatPrice(order.ozon_certificate)} ₽` : `Выдать серт. Ozon: ${formatPrice(order.ozon_certificate)} ₽`}
-                                </button>
                               )}
                             </div>
                             <div className="flex items-center gap-3 text-sm text-slate-500 mt-1">
@@ -610,6 +664,7 @@ export default function AdminOrdersPage() {
                           exit={{ height: 0, opacity: 0 }}
                           transition={{ duration: 0.3 }}
                         >
+                          <OrderConnections order={order}/>
                           {/* Customer Info */}
                           <div className="p-4 bg-gradient-to-r from-slate-50 to-teal-50/30">
                             {isEditing ? (
@@ -636,21 +691,29 @@ export default function AdminOrdersPage() {
                                     data-testid="order-date-input"
                                   />
                                 </div>
+                                <label className="text-sm text-slate-700 md:col-span-3">
+                                  Комментарий к заказу
+                                  <Input value={editData.comment} onChange={e => setEditData({ ...editData, comment: e.target.value })} />
+                                </label>
                               </div>
                             ) : (
                               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                 <div className="flex items-center gap-2">
                                   <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center"><User className="w-4 h-4 text-teal-500" /></div>
-                                  <span className="text-sm text-slate-700">{order.full_name}</span>
+                                  <span className="text-sm text-slate-700">{order.full_name || order.customer_name}</span>
                                 </div>
-                                <div className="flex items-center gap-2">
+                                {order.phone && <div className="flex items-center gap-2">
                                   <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center"><Phone className="w-4 h-4 text-teal-500" /></div>
                                   <span className="text-sm text-slate-700">{order.phone}</span>
-                                </div>
-                                <div className="flex items-center gap-2">
+                                </div>}
+                                {order.address && <div className="flex items-center gap-2">
                                   <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center"><MapPin className="w-4 h-4 text-teal-500" /></div>
                                   <span className="text-sm truncate max-w-xs text-slate-700">{order.address}</span>
-                                </div>
+                                </div>}
+                                {order.comment && <p className="text-sm text-slate-700 md:col-span-3">Комментарий: {order.comment}</p>}
+                                {(order.payment_method || order.payment_status) && <p className="text-sm text-slate-700 md:col-span-3">
+                                  Оплата: {[PAYMENT_METHODS[order.payment_method] || order.payment_method, PAYMENT_STATUSES[order.payment_status] || order.payment_status].filter(Boolean).join(' · ')}
+                                </p>}
                               </div>
                             )}
                           </div>
@@ -667,7 +730,7 @@ export default function AdminOrdersPage() {
                                     )}
                                     <div>
                                       <p className="font-medium text-sm text-slate-800">{item.name}</p>
-                                      <p className="text-xs text-slate-400">{item.article}</p>
+                                      <p className="text-xs text-slate-400">{[item.manufacturer, item.article].filter(Boolean).join(' · ')}</p>
                                     </div>
                                   </div>
                                   {isEditing ? (
@@ -696,7 +759,7 @@ export default function AdminOrdersPage() {
                                   ) : (
                                     <div className="text-right">
                                       <p className="font-medium text-slate-700">{formatPrice(item.price)} ₽ × {item.quantity}</p>
-                                      <p className="text-sm font-bold text-teal-600">{formatPrice(item.price * item.quantity)} ₽</p>
+                                      <p className="text-sm font-bold text-teal-600">{formatPrice(item.total ?? item.price * item.quantity)} ₽</p>
                                     </div>
                                   )}
                                 </div>
@@ -766,9 +829,10 @@ export default function AdminOrdersPage() {
                               </div>
                             ) : (
                               <>
-                              <AdminCardPayment order={order} onUpdate={fetchOrders} />
+
                               <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-2" data-testid={`order-status-actions-${order.id}`}>                                  {order.status === 'pending' && (
+                                <div className="flex flex-wrap items-center gap-2" data-testid={`order-status-actions-${order.id}`}>
+                                  {order.status === 'pending' && (
                                     <Button size="sm" onClick={() => handleStatusChange(order.id, 'processing')} className="rounded-xl bg-blue-500 hover:bg-blue-600 text-white" data-testid={`accept-order-${order.id}`}>
                                       <Check className="w-4 h-4 mr-1" /> Принять
                                     </Button>
@@ -778,25 +842,13 @@ export default function AdminOrdersPage() {
                                       <CheckCircle className="w-4 h-4 mr-1" /> Выполнен
                                     </Button>
                                   )}
-                                  {order.status !== 'cancelled' && order.status !== 'completed' && (
+                                  {(order.status !== 'cancelled' && order.status !== 'completed') && (
                                     <Button variant="outline" size="sm" onClick={() => handleStatusChange(order.id, 'cancelled')} className="rounded-xl text-rose-500 border-rose-200 hover:bg-rose-50" data-testid={`cancel-order-${order.id}`}>
                                       <XCircle className="w-4 h-4 mr-1" /> Отменить
                                     </Button>
                                   )}
                                 </div>
                                 <div className="flex items-center gap-2">
-                                  {MERGEABLE_STATUSES.has(order.status) && (
-                                    <Button
-                                      variant="outline"
-                                      size="sm"
-                                      onClick={(e) => { e.stopPropagation(); openFulfillModal(order); }}
-                                      className="rounded-xl border-violet-200 text-violet-600 hover:bg-violet-50"
-                                      data-testid={`fulfill-order-${order.id}`}
-                                      title="Отгрузить (полностью или частично)"
-                                    >
-                                      <PackageCheck className="w-4 h-4 mr-1" /> Отгрузить
-                                    </Button>
-                                  )}
                                   {['completed', 'processing'].includes(order.status) && (
                                     <Button variant="outline" size="sm" onClick={() => handleRollbackStatus(order.id)} className="rounded-xl text-amber-500 border-amber-200 hover:bg-amber-50" data-testid={`rollback-order-${order.id}`} title="Откатить статус">
                                       <RotateCcw className="w-4 h-4 mr-1" /> Откатить
@@ -807,12 +859,6 @@ export default function AdminOrdersPage() {
                                       <Pencil className="w-4 h-4 mr-1" /> Редактировать
                                     </Button>
                                   )}
-                                  <Button variant="outline" size="sm" onClick={() => downloadInvoice(order.id)} className="rounded-xl border-teal-200 text-teal-600 hover:bg-teal-50" data-testid="download-invoice-word" title="Скачать счёт в Word">
-                                    <FileSpreadsheet className="w-4 h-4 mr-1" /> Счёт (Word)
-                                  </Button>
-                                  <Button variant="outline" size="sm" onClick={() => downloadReturnDoc(order.id)} className="rounded-xl border-amber-200 text-amber-600 hover:bg-amber-50" data-testid={`download-return-doc-${order.id}`} title="Скачать акт возврата в Word для печати">
-                                    <FileSpreadsheet className="w-4 h-4 mr-1" /> Документ на возврат
-                                  </Button>
                                   <Button variant="outline" size="sm" className="rounded-xl text-rose-500 border-rose-200 hover:bg-rose-50" onClick={() => handleDeleteOrder(order.id)} data-testid={`delete-order-${order.id}`}>
                                     <Trash2 className="w-4 h-4" />
                                   </Button>
@@ -832,11 +878,11 @@ export default function AdminOrdersPage() {
         </div>
 
         {/* Pagination */}
-        {total > PAGE_SIZE && (
+        {total > pageSize && (
           <div className="flex items-center justify-center gap-3 mt-6" data-testid="orders-pagination">
             <Button
               variant="outline" size="sm" disabled={page <= 1}
-              onClick={() => setPage(p => Math.max(1, p - 1))}
+              onClick={() => changeFilters({page:Math.max(1,page-1)})}
               className="rounded-xl border-slate-200"
               data-testid="orders-page-prev"
             >
@@ -847,7 +893,7 @@ export default function AdminOrdersPage() {
             </span>
             <Button
               variant="outline" size="sm" disabled={page >= totalPages}
-              onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+              onClick={() => changeFilters({page:Math.min(totalPages,page+1)})}
               className="rounded-xl border-slate-200"
               data-testid="orders-page-next"
             >
@@ -1052,4 +1098,8 @@ export default function AdminOrdersPage() {
       </AnimatePresence>
     </div>
   );
+}
+
+export function OrderCertificates() {
+  return <AdminOrdersPage mode="certificates" />;
 }

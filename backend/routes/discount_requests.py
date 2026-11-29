@@ -138,6 +138,12 @@ async def reject_discount_offer(request_id: str, data: ClientRejectBody, user=De
 @router.post("/discount-requests")
 async def create_discount_request(data: DiscountRequestCreate, user=Depends(get_current_user)):
     """Client submits a discount request for a product"""
+    from routes.features import fsettings
+    mode = fsettings("price_requests")["photo_mode"]
+    if mode == "required" and not (data.image_url or "").strip():
+        raise HTTPException(422, "Прикрепите фото для индивидуальной цены")
+    if mode == "off" and data.image_url:
+        raise HTTPException(422, "Фото для этой заявки отключено")
     product = await db.products.find_one({"id": data.product_id}, {"_id": 0})
     if not product:
         raise HTTPException(status_code=404, detail="Товар не найден")

@@ -13,7 +13,12 @@ from fastapi import APIRouter, HTTPException, Depends, Request
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from emergentintegrations.llm.chat import LlmChat, UserMessage, TextDelta, StreamDone
+try:
+    from emergentintegrations.llm import chat as ai_provider
+except ModuleNotFoundError as error:
+    if error.name != "emergentintegrations":
+        raise
+    ai_provider = None
 
 from database import db, get_current_user, JWT_SECRET, JWT_ALGORITHM, request_token
 from notify import notify_admin
@@ -105,7 +110,7 @@ class DraftIn(BaseModel):
 
 def _key():
     key = os.environ.get("EMERGENT_LLM_KEY")
-    if not key:
+    if not key or ai_provider is None:
         raise HTTPException(status_code=503, detail=AI_UNAVAILABLE)
     return key
 
@@ -114,7 +119,8 @@ SEARCH_MODEL = ("gemini", "gemini-2.5-flash")  # internet search step: OpenAI we
 
 
 def _chat(system: str, session_id: str, history=None, web: bool = False):
-    chat = LlmChat(api_key=_key(), session_id=session_id, system_message=system, initial_messages=history or None)
+    key = _key()
+    chat = ai_provider.LlmChat(api_key=key, session_id=session_id, system_message=system, initial_messages=history or None)
     if web:
         return chat.with_model(*SEARCH_MODEL).with_tools([{"googleSearch": {}}])
     return chat.with_model(*AI_MODEL)
@@ -136,10 +142,10 @@ async def _lookup_part(dialog: str) -> dict:
     empty = {"part_name": "", "articles": [], "confident": False, "missing": "", "ok": False}
     parts = []
     try:
-        async for ev in _chat(LOOKUP_SYSTEM, f"lookup-{uuid.uuid4()}", web=True).stream_message(UserMessage(text=dialog)):
-            if isinstance(ev, TextDelta):
+        async for ev in _chat(LOOKUP_SYSTEM, f"lookup-{uuid.uuid4()}", web=True).stream_message(ai_provider.UserMessage(text=dialog)):
+            if isinstance(ev, ai_provider.TextDelta):
                 parts.append(ev.content)
-            elif isinstance(ev, StreamDone):
+            elif isinstance(ev, ai_provider.StreamDone):
                 break
         m = re.search(r"\{.*\}", "".join(parts), re.DOTALL)
         data = json.loads(m.group(0)) if m else {}
@@ -157,10 +163,10 @@ async def _lookup_part(dialog: str) -> dict:
 async def _complete(system: str, prompt: str) -> str:
     parts = []
     try:
-        async for ev in _chat(system, f"oneshot-{uuid.uuid4()}").stream_message(UserMessage(text=prompt)):
-            if isinstance(ev, TextDelta):
+        async for ev in _chat(system, f"oneshot-{uuid.uuid4()}").stream_message(ai_provider.UserMessage(text=prompt)):
+            if isinstance(ev, ai_provider.TextDelta):
                 parts.append(ev.content)
-            elif isinstance(ev, StreamDone):
+            elif isinstance(ev, ai_provider.StreamDone):
                 break
     except Exception as e:
         logger.error(f"AI completion failed: {e}")
@@ -283,11 +289,11 @@ async def assistant_chat(data: AssistantMessage, request: Request, user=Depends(
         parts = []
         try:
             chat = _chat(ASSISTANT_SYSTEM, data.session_id, history)
-            async for ev in chat.stream_message(UserMessage(text=prompt)):
-                if isinstance(ev, TextDelta):
+            async for ev in chat.stream_message(ai_provider.UserMessage(text=prompt)):
+                if isinstance(ev, ai_provider.TextDelta):
                     parts.append(ev.content)
                     yield _sse({"type": "delta", "text": ev.content})
-                elif isinstance(ev, StreamDone):
+                elif isinstance(ev, ai_provider.StreamDone):
                     break
         except Exception as e:
             logger.error(f"AI assistant failed: {e}")
@@ -374,7 +380,7 @@ async def ai_product_description(data: DescriptionIn, user=Depends(get_current_u
 async def ai_chat_draft(data: DraftIn, user=Depends(get_current_user)):
     if user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
-    msgs = await db.chat_messages.find({"chat_id": data.chat_id}, {"_id": 0}).sort("created_at", 1).to_list(500)
+    msgs = await db.chat_messages.find({"chat_id": data.chat_id}, {"_id": 0, "text": 1, "sender_type": 1}).sort("created_at", 1).to_list(500)
     msgs = [m for m in msgs if (m.get("text") or "").strip()][-12:]
     if not msgs or not any(m.get("sender_type") == "user" for m in msgs):
         raise HTTPException(status_code=400, detail="В чате нет сообщений клиента для ответа")
@@ -414,14 +420,9 @@ async def assistant_handoff(data: HandoffIn, user=Depends(get_current_user)):
     lines = [f"{'Клиент' if m['role'] == 'user' else 'ИИ-помощник'}: {m['text'][:700]}" for m in msgs[-12:]]
     text = "Передаю диалог с ИИ-помощником, нужна помощь менеджера.\n\n" + "\n\n".join(lines)
     now = datetime.now(timezone.utc).isoformat()
-    chat = await db.chats.find_one({"user_id": user["id"]})
-    if chat:
-        chat_id = chat["id"]
-        await db.chats.update_one({"id": chat_id}, {"$set": {"updated_at": now}})
-    else:
-        chat_id = str(uuid.uuid4())
-        await db.chats.insert_one({"id": chat_id, "user_id": user["id"], "user_name": user["name"], "user_email": user["email"],
-                                   "created_at": now, "updated_at": now, "pinned": False, "labels": []})
+    from routes.chat import ensure_customer_chat
+    chat_id = await ensure_customer_chat(user["id"], user["name"], user["email"])
+    await db.chats.update_one({"id": chat_id}, {"$max": {"updated_at": now}})
     msg_id = str(uuid.uuid4())
     await db.chat_messages.insert_one({
         "id": msg_id, "chat_id": chat_id, "user_id": user["id"], "user_name": user["name"], "text": text[:6000],

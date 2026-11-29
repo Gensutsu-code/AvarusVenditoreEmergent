@@ -28,7 +28,7 @@ export const RewardPreviewBar = ({ total = 0, compact = false, promoCode }) => {
     return () => clearTimeout(t);
   }, [user, total, promoCode]);
 
-  if (!data) return null;
+  if (!data || data.system === 'cashback') return null;
   const wrap = compact ? 'px-4 py-3 border-b border-slate-100' : 'glass-card p-4 mb-6';
 
   if (!data.system) {

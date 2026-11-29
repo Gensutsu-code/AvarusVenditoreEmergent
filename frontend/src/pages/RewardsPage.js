@@ -4,9 +4,9 @@ import axios from 'axios';
 import { PauseCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import BonusPage from './BonusPage';
-import { RewardChooser } from '../components/rewards/RewardChooser';
+import { RewardChooser, showCashbackAccessError } from '../components/rewards/RewardChooser';
 import { OzonRewardView } from '../components/rewards/OzonRewardView';
-import { CashbackView } from '../components/rewards/CashbackView';
+import { toast } from 'sonner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -15,7 +15,12 @@ export default function RewardsPage() {
   const navigate = useNavigate();
   const [info, setInfo] = useState(null);
 
-  const load = useCallback(() => axios.get(`${API}/rewards/me`).then((r) => setInfo(r.data)).catch(() => {}), []);
+  const [loadError, setLoadError] = useState(false);
+  const load = useCallback(async () => {
+    setLoadError(false);
+    try { const {data} = await axios.get(API + '/rewards/me'); setInfo(data); }
+    catch { setLoadError(true); }
+  }, []);
 
   useEffect(() => {
     if (loading) return;
@@ -23,6 +28,7 @@ export default function RewardsPage() {
     load();
   }, [user, loading, navigate, load]);
 
+  if (loadError) return <section className="max-w-lg mx-auto p-8" role="status">Не удалось загрузить программы. <button className="text-teal-700 underline" onClick={load}>Повторить</button></section>;
   if (!info) {
     return (
       <div className="min-h-screen flex items-center justify-center" data-testid="rewards-loading">
@@ -31,13 +37,22 @@ export default function RewardsPage() {
     );
   }
 
-  if (info.system === 'points') return <BonusPage />;
+  const cashInfo = <button className="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium" data-testid="public-cashback-info" onClick={async () => {
+    try {
+      await axios.get(API + '/rewards/cashback-access');
+      toast.info(info.chosen === 'cashback' ? 'Кэшбэк подключён' : 'Для смены бонусной системы обратитесь к менеджеру.');
+    } catch (error) { showCashbackAccessError(error, navigate); }
+  }}>Кэшбэк</button>;
+  if (info.system === 'points') return <><div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8"><p className="pt-6 text-lg font-semibold" data-testid="rewards-points-balance">Доступно баллов: {new Intl.NumberFormat('ru-RU').format(info.points || 0)}</p>{cashInfo}</div><BonusPage /></>;
 
   return (
     <div className="min-h-screen" data-testid="rewards-page">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
-        {info.system === 'ozon' && <OzonRewardView info={info} />}
-        {info.system === 'cashback' && <CashbackView info={info} reload={load} />}
+        {info.system === 'ozon' && <><OzonRewardView info={info} />{cashInfo}</>}
+        {info.system === 'cashback' && <section data-testid="public-cashback-active">
+          <h1 className="text-3xl font-bold text-slate-900">Кэшбэк</h1>
+          <p className="mt-2 text-slate-600">Программа подключена.</p>
+        </section>}
         {!info.system && !info.chosen && <RewardChooser options={info.options} onChosen={load} />}
         {!info.system && info.chosen && (
           <div className="bg-white border border-slate-200 rounded-2xl p-10 max-w-xl" data-testid="reward-system-disabled">

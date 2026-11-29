@@ -1,0 +1,41 @@
+{
+  "garage": {
+    "max_vehicles": 0,
+    "allowed_types": [
+      "truck",
+      "trailer"
+    ],
+    "checkout_mode": "optional"
+  },
+  "chat": {
+    "title": "Онлайн-чат",
+    "subtitle": "Поддержка avopt.store",
+    "greeting_title": "Напишите нам!",
+    "greeting_text": "Мы ответим как можно скорее",
+    "guests_allowed": false,
+    "attachments_allowed": true,
+    "work_hours_enabled": false,
+    "work_start": "09:00",
+    "work_end": "18:00",
+    "work_days": [
+      0,
+      1,
+      2,
+      3,
+      4
+    ],
+    "utc_offset": 3,
+    "auto_reply": "Сейчас мы не на связи. Ответим в рабочее время — оставьте сообщение."
+  },
+  "favorites": {
+    "max_items": 0,
+    "notify_price_drop": false,
+    "notify_back_in_stock": false
+  },
+  "product_requests": {
+    "offer_valid_days": 0,
+    "comment_required": false,
+    "show_out_of_stock": true,
+    "show_not_found": true
+  }
+}

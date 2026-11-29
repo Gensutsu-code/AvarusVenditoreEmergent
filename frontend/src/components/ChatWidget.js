@@ -1,5 +1,7 @@
+import { FinderPhotos } from './FinderHandoff';
 import { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
+import { useNavigate } from 'react-router-dom';
 import { MessageCircle, X, Send, Paperclip, Smile, FileText, Download, ZoomIn, ZoomOut, Play, Check, CheckCheck } from 'lucide-react';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -7,7 +9,7 @@ import { useAuth } from '../context/AuthContext';
 import { useFeatures } from '../context/FeaturesContext';
 import { toast } from 'sonner';
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const API = `${process.env.REACT_APP_BACKEND_URL || ''}/api`;
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
 
 // Normalize file URL - handle local uploads and Google Drive URLs
@@ -154,7 +156,8 @@ const guestSessionId = () => {
   return sid;
 };
 
-export const ChatWidget = () => {
+export const ChatWidget = ({ loginRequired = false, compact = false }) => {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const cfg = useFeatures().settings.chat || {};
   const isGuest = !user;
@@ -177,22 +180,22 @@ export const ChatWidget = () => {
 
   const fetchMessagesRef = useRef(null);
   useEffect(() => {
-    if (canChat && isOpen) {
+    if (canChat && isOpen && !loginRequired) {
       fetchMessagesRef.current();
       if (user) markAsRead();
     }
-  }, [user, canChat, isOpen, fetchMessagesRef]);
+  }, [user, canChat, isOpen, loginRequired, fetchMessagesRef]);
 
   useEffect(() => {
     if (canChat) {
       if (user) fetchUnreadCount();
       const interval = setInterval(() => {
         if (user) fetchUnreadCount();
-        if (isOpen) fetchMessagesRef.current();
+        if (isOpen && !loginRequired) fetchMessagesRef.current();
       }, 2000); // Poll every 2 seconds for real-time feel
       return () => clearInterval(interval);
     }
-  }, [user, canChat, isOpen, fetchMessagesRef]);
+  }, [user, canChat, isOpen, loginRequired, fetchMessagesRef]);
 
   useEffect(() => {
     if (shouldAutoScrollRef.current) scrollToBottom();
@@ -334,7 +337,7 @@ export const ChatWidget = () => {
   return (
     <>
       {/* Image Lightbox Modal */}
-      {lightboxImage && (
+      {lightboxImage && !loginRequired && (
         <ImageLightbox 
           src={lightboxImage} 
           onClose={() => setLightboxImage(null)} 
@@ -342,7 +345,7 @@ export const ChatWidget = () => {
       )}
       
       {/* Video Lightbox Modal */}
-      {lightboxVideo && (
+      {lightboxVideo && !loginRequired && (
         <VideoLightbox 
           src={lightboxVideo.url} 
           isGoogleDrive={lightboxVideo.isGoogleDrive}
@@ -352,11 +355,12 @@ export const ChatWidget = () => {
 
       {/* Chat button */}
       <button
-        onClick={() => setIsOpen(true)}
-        className="fixed bottom-6 left-6 bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white p-6 rounded-2xl shadow-lg z-40 transition-all hover:scale-105 hover:shadow-xl shadow-teal-500/30"
+        onClick={() => loginRequired ? navigate('/login') : setIsOpen(true)}
+        className={`fixed bottom-6 bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white shadow-lg z-40 transition-all hover:scale-105 hover:shadow-xl shadow-teal-500/30 ${compact ? "left-2 sm:left-3 p-3 rounded-xl" : "left-6 p-6 rounded-2xl"}`}
+        aria-label="Открыть чат поддержки"
         data-testid="chat-widget-button"
       >
-        <MessageCircle className="w-9 h-9" />
+        <MessageCircle className={compact ? "w-6 h-6" : "w-9 h-9"} />
         {unreadCount > 0 && (
           <span className="absolute -top-1 -right-1 bg-rose-500 text-white text-xs w-5 h-5 flex items-center justify-center rounded-full font-bold animate-pulse">
             {unreadCount}
@@ -365,7 +369,7 @@ export const ChatWidget = () => {
       </button>
 
       {/* Chat window */}
-      {isOpen && (
+      {isOpen && !loginRequired && (
         <div 
           className="fixed bottom-6 left-6 w-80 sm:w-96 bg-white border border-slate-200 shadow-2xl z-50 flex flex-col rounded-2xl overflow-hidden"
           style={{ height: '500px' }}
@@ -495,6 +499,7 @@ export const ChatWidget = () => {
                         )}
                         
                         {/* Text */}
+                        <FinderPhotos message={msg}/>
                         {msg.text && (
                           <p className="whitespace-pre-wrap break-words">{msg.text}</p>
                         )}

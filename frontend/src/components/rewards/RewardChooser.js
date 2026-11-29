@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { motion } from 'framer-motion';
 import { Award, Gift, Wallet, Check, Lock } from 'lucide-react';
@@ -16,31 +17,41 @@ const META = {
   points: {
     icon: Award, tint: 'bg-amber-50 text-amber-600', ring: 'hover:border-amber-400',
     headline: () => 'Баллы за каждый заказ',
-    bullets: (o) => [
-      'Копите баллы и обменивайте их на призы из каталога',
-      'Уровни программы повышают начисление',
-      o.percent !== 100 ? `Коэффициент начисления: ${o.percent}%` : 'Оплата доставки баллами',
-    ],
+    bullets: () => ['Начисленные баллы видны в личном кабинете'],
   },
   ozon: {
     icon: Gift, tint: 'bg-indigo-50 text-indigo-600', ring: 'hover:border-indigo-400',
-    headline: (o) => `${o.percent}% от заказа сертификатом Ozon`,
-    bullets: () => ['Сертификат выдаётся после выполнения заказа', 'Тратьте на любые товары Ozon', 'Менеджер пришлёт код сертификата'],
+    headline: () => 'Сертификаты за выполненные заказы',
+    bullets: () => ['Выданные сертификаты появятся в истории программы'],
   },
   cashback: {
     icon: Wallet, tint: 'bg-emerald-50 text-emerald-600', ring: 'hover:border-emerald-400',
-    headline: (o) => `${o.percent}% от заказа возвращается рублями`,
-    bullets: (o) => [
-      'Кэшбэк начисляется после выполнения заказа',
-      o.allow_pay ? `Оплачивайте кэшбэком до ${o.max_pay_percent}% следующих заказов` : null,
-      o.allow_withdraw ? `Вывод деньгами по заявке от ${fmt(o.min_withdraw)} ₽` : null,
-    ].filter(Boolean),
+    headline: () => 'Программа кэшбэка',
+    bullets: () => [],
   },
 };
 
+export function showCashbackAccessError(error, navigate) {
+  const detail = error.response?.data?.detail || 'Не удалось проверить доступность';
+  const action = error.response?.status === 403 ? {label:'Связаться с менеджером', onClick:() => navigate('/contact')} : undefined;
+  toast.info(detail, {action});
+}
+
 export const RewardChooser = ({ options = [], onChosen }) => {
+  const navigate = useNavigate();
   const [pending, setPending] = useState(null);
   const [busy, setBusy] = useState(false);
+
+  const requestChoice = async option => {
+    if (option.key !== 'cashback') { setPending(option); return; }
+    setBusy(true);
+    try {
+      await axios.get(API + '/rewards/cashback-access');
+      setPending(option);
+    } catch (e) {
+      showCashbackAccessError(e, navigate);
+    } finally { setBusy(false); }
+  };
 
   const confirm = async () => {
     setBusy(true);
@@ -50,7 +61,8 @@ export const RewardChooser = ({ options = [], onChosen }) => {
       setPending(null);
       onChosen();
     } catch (e) {
-      toast.error(e.response?.data?.detail || 'Ошибка');
+      if (pending.key === 'cashback' && e.response?.status === 403) showCashbackAccessError(e, navigate);
+      else toast.error(e.response?.data?.detail || 'Ошибка');
     } finally { setBusy(false); }
   };
 
@@ -92,7 +104,7 @@ export const RewardChooser = ({ options = [], onChosen }) => {
                   <li key={t.from} className="flex gap-2 text-slate-500"><Check className="w-4 h-4 mt-0.5 text-slate-300 flex-shrink-0" />От {fmt(t.from)} ₽ — {t.percent}%</li>
                 ))}
               </ul>
-              <Button onClick={() => setPending(o)} className="mt-6 rounded-full bg-slate-900 hover:bg-teal-600 text-white" data-testid={`reward-choose-btn-${o.key}`}>
+              <Button disabled={busy} onClick={() => requestChoice(o)} className="mt-6 rounded-full bg-slate-900 hover:bg-teal-600 text-white" data-testid={`reward-choose-btn-${o.key}`}>
                 Выбрать
               </Button>
             </motion.div>

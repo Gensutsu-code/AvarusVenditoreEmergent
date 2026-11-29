@@ -152,7 +152,9 @@ async def compute_order_reward(user: dict, items: list, goods_total: float, prom
     settings = await get_reward_settings()
     system = active_system(user, settings)
     result = {"system": system, "amount": 0, "rates": {}, "scale": 1, "round_to": 1}
-    if not system or not items:
+    if not system or not items or system == "cashback":
+        if system == "cashback":
+            result["system"] = None
         return result
     cfg = settings[system]
     lines_sum = sum((i.get("price", 0) or 0) * (i.get("quantity", 0) or 0) for i in items)
@@ -189,6 +191,13 @@ async def adjust_cashback(user_id: str, amount: float, tx_type: str, description
 
 async def accrue_order_reward(order: dict):
     """Idempotently accrue the reward for the delivered part of an order."""
+    from purchase_transaction import current_session, existing_private_order
+    if await existing_private_order(order["id"]):
+        from partner_service import settle_order
+        quantities = {line["product_id"]: int(line.get("quantity_fulfilled",line["quantity"]) or 0) for line in order["items"]}
+        key = "fulfilled-" + str(sorted(quantities.items()))
+        await settle_order(order["id"],key,"complete",quantities,session=current_session())
+        return 0
     from routes.features import is_on
     system = order.get("reward_system")
     if system not in SYSTEMS or not is_on("rewards"):
@@ -250,6 +259,8 @@ async def cashback_spend_limit(user: dict, goods_total: float, requested: float)
     """How much cashback may be applied to this order (0 when unavailable)."""
     settings = await get_reward_settings()
     cfg = settings["cashback"]
+    if await db.partner_members.find_one({"_id":user["id"],"ever_partner":True},{"_id":1}):
+        return 0
     if requested <= 0 or active_system(user, settings) != "cashback" or not cfg["allow_pay"]:
         return 0.0
     fresh = await db.users.find_one({"id": user["id"]}, {"_id": 0, "cashback_balance": 1}) or {}
@@ -300,6 +311,13 @@ def _public_option(key: str, cfg: dict, status: str) -> dict:
     return opt
 
 
+@router.get("/rewards/cashback-access")
+async def cashback_access(user=Depends(get_current_user)):
+    if not await db.partner_members.find_one({"_id":user["id"],"partner_enabled":True},{"_id":1}):
+        raise HTTPException(403,"Для подключения кэшбэка необходим статус партнёра. Обратитесь к менеджеру.")
+    return {"allowed":True}
+
+
 @router.get("/rewards/me")
 async def my_rewards(user=Depends(get_current_user)):
     settings = await get_reward_settings()
@@ -313,10 +331,16 @@ async def my_rewards(user=Depends(get_current_user)):
         "options": [_public_option(k, settings[k], status) for k in SYSTEMS if settings[k]["enabled"]] if is_on("rewards", user) else [],
         "config": _public_option(system, settings[system], status) if system else None,
     }
-    if system == "cashback":
-        out["cashback_balance"] = round(user.get("cashback_balance", 0) or 0, 2)
-        out["transactions"] = await db.cashback_transactions.find({"user_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(100)
-        out["withdrawals"] = await db.cashback_withdrawals.find({"user_id": user["id"]}, {"_id": 0}).sort("created_at", -1).to_list(50)
+    from routes.bonus import get_total_bonus_points
+    out["points"] = await get_total_bonus_points(user["id"])
+    member = await db.partner_members.find_one({"_id":user["id"],"partner_enabled":True},{"reward_system":1})
+    if member:
+        system = member.get("reward_system") or "cashback"
+        out.update(chosen=system,system=system,config=_public_option(system,settings[system],status))
+    elif system == "cashback":
+        out.update(chosen=None,system=None,config=None)
+    if is_on("rewards", user) and not any(opt["key"]=="cashback" for opt in out["options"]):
+        out["options"].append(_public_option("cashback", settings["cashback"], status))
     if system == "ozon":
         orders = await db.orders.find(
             {"user_id": user["id"], "ozon_certificate": {"$gt": 0}},
@@ -332,9 +356,15 @@ async def my_rewards(user=Depends(get_current_user)):
 async def choose_reward_system(data: dict, user=Depends(get_current_user)):
     system = data.get("system")
     settings = await get_reward_settings()
+    if system == "cashback":
+        await cashback_access(user)
     if system not in SYSTEMS or not settings[system]["enabled"]:
         raise HTTPException(status_code=400, detail="Эта бонусная система недоступна")
-    if user.get("reward_system") in SYSTEMS:
+    member = await db.partner_members.find_one({"_id":user["id"],"partner_enabled":True},{"_id":1})
+    if member:
+        await db.partner_members.update_one({"_id":user["id"],"partner_enabled":True},{"$set":{"reward_system":system},"$inc":{"revision":1}})
+        return {"success":True,"system":system}
+    if user.get("reward_system") in ("points","ozon"):
         raise HTTPException(status_code=400, detail="Бонусная система уже выбрана. Для смены обратитесь к менеджеру.")
     await db.users.update_one({"id": user["id"]}, {"$set": {"reward_system": system, "reward_system_chosen_at": _now()}})
     return {"success": True, "system": system}

@@ -7,6 +7,7 @@ import { Switch } from '../ui/switch';
 import { Save, Mail, Send, Bell, Users, Search, CheckSquare, Square, X } from 'lucide-react';
 
 export default function NotificationsTab({
+  mode = 'all',
   notificationSettings,
   setNotificationSettings,
   testEmail,
@@ -57,6 +58,7 @@ export default function NotificationsTab({
   return (
     <div className="p-6">
       <div className="space-y-6">
+        {mode !== 'mail' && <>
         <div>
           <h2 className={`text-lg font-semibold ${isDark ? 'text-zinc-100' : ''}`}>Email-уведомления</h2>
           <p className={`text-sm ${isDark ? 'text-zinc-500' : 'text-zinc-500'}`}>Настройте автоматические email-уведомления для клиентов</p>
@@ -142,6 +144,8 @@ export default function NotificationsTab({
           </Button>
         </div>
 
+        </>}
+        {mode !== 'channels' && <>
         {/* Test Email */}
         <div className={`rounded-lg p-6 ${isDark ? 'bg-zinc-800/50 border border-zinc-700/50 backdrop-blur-sm' : 'bg-white border border-zinc-200'}`}>
           <h3 className={`font-semibold mb-4 flex items-center gap-2 ${isDark ? 'text-zinc-100' : 'text-zinc-900'}`}>
@@ -326,6 +330,7 @@ export default function NotificationsTab({
             )}
           </div>
         </div>
+        </>}
       </div>
     </div>
   );

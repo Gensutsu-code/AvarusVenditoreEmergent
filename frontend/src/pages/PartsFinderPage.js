@@ -1,4 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { FinderHandoff } from '../components/FinderHandoff';
+import { recordFinderMiss } from '../lib/searchDemand';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { motion } from 'framer-motion';
@@ -11,8 +13,9 @@ import { useAuth } from '../context/AuthContext';
 import { useFeatures } from '../context/FeaturesContext';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../components/ui/select';
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const API = `${process.env.REACT_APP_BACKEND_URL || ''}/api`;
 
+const NO_RESULTS = [];
 const FIELDS = [
   { key: 'vin', label: 'VIN', placeholder: 'WMA06XZZ7...' },
   { key: 'brand', label: 'Марка', placeholder: 'MAN, Volvo, DAF...' },
@@ -23,7 +26,7 @@ const FIELDS = [
   { key: 'cross_number', label: 'Кросс-номер', placeholder: 'аналог/замена артикула' },
 ];
 
-const fmtPrice = (v) => new Intl.NumberFormat('ru-RU').format(Math.round(v || 0));
+const fmtPrice = (v) => new Intl.NumberFormat('ru-RU').format(v || 0);
 const fmtDate = (iso) => { try { return new Date(iso).toLocaleDateString('ru-RU'); } catch { return ''; } };
 const fmtDateTime = (iso) => { try { return new Date(iso).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }); } catch { return ''; } };
 const QLABELS = { vin: 'VIN', brand: 'Марка', model: 'Модель', year: 'Год', engine: 'Двигатель', axle: 'Ось', cross_number: 'Кросс', query: 'Запрос' };
@@ -46,11 +49,24 @@ export default function PartsFinderPage() {
   const [vehicles, setVehicles] = useState([]);
   const [vehicleId, setVehicleId] = useState('');
 
-  const update = (k, v) => setForm((f) => ({ ...f, [k]: v }));
+  const [selected,setSelected] = useState([]);
+  const [viewed,setViewed] = useState([]);
+  const revision = useRef(0);
+  const canHandoff = user?.role === 'user' && !user.partner_mode && isOn('chat');
+  const resetResults = () => {
+    revision.current++;
+    setResult(null); setSelected([]); setViewed([]); setPayPrompt(null);
+  };
+  const update = (k, v) => {
+    resetResults();
+    if (['vin','brand','model','year'].includes(k)) setVehicleId('');
+    setForm(f => ({ ...f, [k]: v }));
+  };
 
   // Older vehicles keep brand and model together in the name: first word is the brand
   const applyVehicle = (v) => {
     const [first = '', ...rest] = (v.name || '').trim().split(/\s+/);
+    resetResults();
     setVehicleId(v.id);
     setForm((f) => ({ ...f, vin: v.vin || '', brand: v.brand || first, model: v.brand ? (v.model || '') : rest.join(' '), year: v.year ? String(v.year) : '' }));
   };
@@ -92,15 +108,19 @@ export default function PartsFinderPage() {
     if (!user) { setError('Войдите в аккаунт, чтобы пользоваться подбором'); return; }
     if (!Object.values(form).some((v) => v.trim())) { setError('Заполните хотя бы одно поле'); return; }
     setError('');
+    const version = ++revision.current;
     setLoading(true);
+    setSelected([]); setViewed([]);
     setResult(null);
     setPayPrompt(null);
     try {
       const res = await axios.post(`${API}/parts-finder/search`, { ...form, pay_with: payWith });
+      if (version !== revision.current) return;
       if (res.data.requires_payment) {
         setPayPrompt(res.data);
       } else {
         setResult(res.data);
+        if (user.role === 'user' && Array.isArray(res.data.results) && !res.data.results.length) recordFinderMiss(form);
         if (res.data.charged) {
           toast.success(res.data.charged.method === 'points'
             ? `Списано ${fmtPrice(res.data.charged.amount)} баллов`
@@ -140,14 +160,11 @@ export default function PartsFinderPage() {
       <div className="max-w-5xl mx-auto px-4 py-8 sm:py-12">
         {/* Hero */}
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-50 text-teal-700 text-xs font-semibold mb-3">
-            <Sparkles className="w-3.5 h-3.5" /> Умный подбор
-          </div>
           <h1 className="text-3xl sm:text-4xl font-bold text-slate-900 flex items-center gap-3">
             <Wrench className="w-8 h-8 text-teal-500" /> Подбор запчастей
           </h1>
           <p className="text-slate-500 mt-2 text-sm sm:text-base max-w-2xl">
-            Укажите VIN, марку/модель, двигатель, номер оси или кросс-номер — система подберёт подходящие артикулы из нашего каталога.
+            Опишите нужную деталь своими словами или укажите артикул. Для более точного поиска можно добавить данные машины.
           </p>
         </motion.div>
 
@@ -229,6 +246,15 @@ export default function PartsFinderPage() {
         {user && (
           <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }}
             className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6" data-testid="parts-finder-form">
+            <div className="mt-4">
+              <Label className="text-xs text-slate-600">Какую деталь ищете?</Label>
+              <Input value={form.query} onChange={(e) => update('query', e.target.value)}
+                placeholder="Например, масляный фильтр на DAF XF 105 или 1948921"
+                onKeyDown={(e) => e.key === 'Enter' && runSearch()} className="mt-1" data-testid="finder-query" />
+            </div>
+            <details className="mt-4 rounded-xl border border-slate-200 p-4" open={new URLSearchParams(window.location.search).has('vehicle') || undefined}>
+              <summary className="cursor-pointer text-sm font-semibold text-teal-800">Машина, VIN и дополнительные параметры</summary>
+              <div className="h-4" />
             {garageOn && (
               <div className="mb-5 pb-5 border-b border-slate-100" data-testid="finder-garage-block">
                 <Label className="text-xs text-slate-600 flex items-center gap-1.5"><GarageIcon className="w-3.5 h-3.5 text-teal-500" />Машина из гаража</Label>
@@ -255,12 +281,7 @@ export default function PartsFinderPage() {
                 </div>
               ))}
             </div>
-            <div className="mt-4">
-              <Label className="text-xs text-slate-600">Что ищете (описание детали)</Label>
-              <Input value={form.query} onChange={(e) => update('query', e.target.value)}
-                placeholder="напр. фильтр топливный, тормозные колодки, ступичный подшипник..."
-                onKeyDown={(e) => e.key === 'Enter' && runSearch()} className="mt-1" data-testid="finder-query" />
-            </div>
+            </details>
             {error && <p className="text-sm text-rose-500 mt-3" data-testid="finder-error">{error}</p>}
             <Button onClick={() => runSearch()} disabled={loading}
               className="mt-5 w-full sm:w-auto bg-teal-500 hover:bg-teal-600 text-white px-8" data-testid="finder-search-btn">
@@ -313,7 +334,9 @@ export default function PartsFinderPage() {
               <div className="space-y-3">
                 <h2 className="text-lg font-semibold text-slate-800">Найдено вариантов: {result.count}</h2>
                 {result.results.map((p) => (
-                  <Link key={p.id} to={`/product/${p.id}`}
+                  <div key={p.id}>
+                  <Link to={`/product/${p.id}`} target={canHandoff ? '_blank' : undefined} rel={canHandoff ? 'noopener noreferrer' : undefined}
+                    onClick={() => canHandoff && setViewed(all => all.includes(p.id) ? all : [...all,p.id])}
                     className="flex items-center gap-4 bg-white rounded-xl border border-slate-200 p-3 hover:border-teal-300 hover:shadow-md transition-all group"
                     data-testid={`finder-result-${p.id}`}>
                     <div className="w-16 h-16 rounded-lg bg-slate-50 flex items-center justify-center flex-shrink-0 overflow-hidden">
@@ -339,12 +362,19 @@ export default function PartsFinderPage() {
                       </span>
                     </div>
                   </Link>
+                  {canHandoff && <label className="mt-1 inline-flex cursor-pointer items-center gap-2 px-2 py-1 text-xs text-slate-600">
+                    <input type="checkbox" checked={selected.includes(p.id)} onChange={e=>setSelected(all=>e.target.checked ? [...all,p.id] : all.filter(id=>id!==p.id))} className="accent-teal-700"/>
+                    Отметить для менеджера
+                  </label>}
+                  </div>
                 ))}
               </div>
             )}
           </motion.div>
         )}
 
+        {canHandoff && <FinderHandoff key={user.id} accountId={user.id} form={form} vehicle={garageOn ? vehicles.find(v=>v.id===vehicleId) : null}
+          results={result?.results || NO_RESULTS} selected={selected} viewed={viewed} searching={loading}/>}
         {/* Search history */}
         {user && history.length > 0 && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-10" data-testid="finder-history">

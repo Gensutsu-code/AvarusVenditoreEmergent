@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -29,9 +29,12 @@ const SORTS = [
 const fmt = (p) => new Intl.NumberFormat('ru-RU').format(Math.round(p || 0));
 const selectCls = 'h-10 px-3 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:border-teal-400';
 
-export default function AdminProductsPage() {
+export default function AdminProductsPage({ embedded = false }) {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const requestedProduct = params.get('product');
+  const requestedArticle = params.get('article') || '';
 
   const [products, setProducts] = useState([]);
   const [total, setTotal] = useState(0);
@@ -60,6 +63,29 @@ export default function AdminProductsPage() {
     if (user.role !== 'admin') { navigate('/'); return; }
     axios.get(`${API}/categories`).then(r => setCategories(r.data || [])).catch(() => {});
   }, [user, authLoading, navigate]);
+
+  useEffect(() => {
+    if (!requestedProduct || user?.role !== 'admin') return;
+    let active = true;
+    setSearch(requestedArticle);
+    axios.get(API + '/admin/products', {params: {search: requestedArticle, page_size: 100}}).then(({data}) => {
+      if (!active) return;
+      const row = data.items?.find(p => p.id === requestedProduct);
+      if (row) setEditing(row);
+      else toast.error('Товар больше недоступен');
+    }).catch(() => { if (active) toast.error('Не удалось открыть товар'); });
+    return () => { active = false; };
+  }, [requestedProduct, requestedArticle, user?.role]);
+
+  function closeEditing() {
+    setEditing(null);
+    if (requestedProduct) {
+      const next = new URLSearchParams(params);
+      next.delete('product');
+      next.delete('article');
+      setParams(next, {replace:true});
+    }
+  }
 
   // Debounce search
   useEffect(() => {
@@ -163,9 +189,9 @@ export default function AdminProductsPage() {
       <div className="max-w-7xl mx-auto px-4 py-6">
         {/* Header */}
         <div className="flex items-center gap-3 mb-6">
-          <button onClick={() => navigate('/admin')} className="p-2 rounded-xl hover:bg-slate-100 transition" data-testid="back-to-admin">
+          {!embedded && <button onClick={() => navigate('/admin?sub=catalog')} className="p-2 rounded-xl hover:bg-slate-100 transition" data-testid="back-to-admin">
             <ArrowLeft className="w-5 h-5 text-slate-600" />
-          </button>
+          </button>}
           <div>
             <h1 className="text-2xl font-bold text-slate-800">Каталог — массовое редактирование</h1>
             <p className="text-sm text-slate-500">{total} товаров</p>
@@ -332,7 +358,7 @@ export default function AdminProductsPage() {
         </div>
       </div>
 
-      {editing && <EditModal product={editing} categories={categories} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); fetchProducts(); }} />}
+      {editing && <EditModal product={editing} categories={categories} onClose={closeEditing} onSaved={() => { closeEditing(); fetchProducts(); }} />}
     </div>
   );
 }

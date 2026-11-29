@@ -1,10 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
-import { useSearchParams, Link } from 'react-router-dom';
+import { useSearchParams, useLocation, Link } from 'react-router-dom';
 import axios from 'axios';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog';
-import { Search, X, ShoppingCart, Package, Truck, Minus, Plus, ArrowRight, ChevronLeft, ChevronRight, Percent, Eye, Filter, MapPin, ArrowUpDown, Tag, Gift, Sparkles, Layers, Flame, LayoutGrid, Handshake } from 'lucide-react';
+import { Search, X, ShoppingCart, Package, Truck, Minus, Plus, ArrowRight, ChevronLeft, ChevronRight, Percent, Eye, Filter, MapPin, ArrowUpDown, Tag, Gift, Sparkles, Layers, LayoutGrid, Handshake } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { Skeleton } from '../components/ui/skeleton';
 import { useAuth } from '../context/AuthContext';
@@ -17,16 +17,17 @@ import { RelatedProducts } from '../components/RelatedProducts';
 import { PopularProducts } from '../components/PopularProducts';
 import { motion } from 'framer-motion';
 import { SearchDropdown } from '../components/SearchDropdown';
+import { reportMiss } from '../lib/searchDemand';
 import { trackClick } from '../utils/tracker';
 import DiscountRequestModal from '../components/DiscountRequestModal';
 import ProductRequestModal from '../components/ProductRequestModal';
 import { computeDiscount, computeNewBadge, formatDiscountBadge, formatUntilDate, getQuantityTiers, isProductAvailable, getPromoStock } from '../utils/productHelpers';
 import { DeliveryBadge } from '../components/DeliveryBadge';
 import { useRegion } from '../context/RegionContext';
-import { PromoStrip } from '../components/PromoStrip';
 import { PromoCountdown } from '../components/PromoCountdown';
 import DiscountPromoBanner from '../components/DiscountPromoBanner';
 import NewProductsBanner from '../components/NewProductsBanner';
+import categoryArtwork from '../lib/categoryArtwork.json';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -494,6 +495,7 @@ const ProductModalContent = ({
 
 export default function CatalogPage() {
   const [searchParams, setSearchParams] = useSearchParams();
+  const demand = useLocation().state?.demand;
   const { regions: stockRegionsList, computeDelivery } = useRegion();
   const deliveryDaysOf = (p) => computeDelivery(p.stock_regions).days_max || 0;
   const [products, setProducts] = useState([]);
@@ -509,7 +511,9 @@ export default function CatalogPage() {
   const { getIndividualPrice } = useIndividualPrice();
   const [discountProduct, setDiscountProduct] = useState(null);
   const [requestModalOpen, setRequestModalOpen] = useState(false);
-  const requestsCfg = useFeatures().settings.product_requests || {};
+  const { settings: siteSettings } = useFeatures();
+  const requestsCfg = siteSettings.product_requests || {};
+  const layout = siteSettings.catalog_ui || {};
   
   const { addToCart } = useCart();
   const { user } = useAuth();
@@ -540,7 +544,7 @@ export default function CatalogPage() {
       setProducts([]);
       setAlternatives([]);
     }
-  }, [searchQuery, categoryId, fetchProductsRef]);
+  }, [searchQuery, categoryId, demand?.id, fetchProductsRef]);
 
   const fetchCategories = async () => {
     try {
@@ -579,6 +583,10 @@ export default function CatalogPage() {
         const res = await axios.get(`${API}/products/search-with-alternatives?search=${encodeURIComponent(searchQuery)}`);
         let exact = res.data.exact || [];
         let alts = res.data.alternatives || [];
+        if (user?.role === 'user' && demand && Array.isArray(res.data.exact) &&
+            Array.isArray(res.data.alternatives) && !exact.length && !alts.length) {
+          reportMiss(demand, searchQuery);
+        }
         
         // Apply client-side filters to search results
         const applyFilter = (list) => list.filter(p => {
@@ -776,7 +784,6 @@ export default function CatalogPage() {
 
   return (
     <div className="min-h-screen" data-testid="catalog-page">
-      <PromoStrip />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Header */}
         <div className="mb-6">
@@ -801,13 +808,12 @@ export default function CatalogPage() {
               placeholder="Введите название или артикул..."
               onSelect={(product) => navigate(`/product/${product.id}`)}
               showSearchButton
-              variant="rose"
             />
           </div>
 
           {/* Active filters tags */}
           {(searchQuery || categoryId) && (
-            <div className="flex items-center gap-2 mt-4">
+            <div className="flex flex-wrap items-center gap-2 mt-4">
               {searchQuery && (
                 <span className="inline-flex items-center gap-2 rounded-xl px-3 py-2 text-sm bg-white/60 border border-cyan-200/50 text-slate-600">
                   Поиск: &quot;{searchQuery}&quot;
@@ -1078,7 +1084,6 @@ export default function CatalogPage() {
                 <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={filters.inStock} onChange={e => setFilters({...filters, inStock: e.target.checked})} className="w-4 h-4 rounded border-slate-300 text-teal-500" /><span className="text-sm text-slate-700">Только в наличии</span></label>
                 <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={filters.hasPhoto} onChange={e => setFilters({...filters, hasPhoto: e.target.checked})} className="w-4 h-4 rounded border-slate-300 text-teal-500" /><span className="text-sm text-slate-700">С фото</span></label>
                 <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={filters.hasCross} onChange={e => setFilters({...filters, hasCross: e.target.checked})} className="w-4 h-4 rounded border-slate-300 text-teal-500" /><span className="text-sm text-slate-700">Есть замены</span></label>
-                <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={filters.inStock} onChange={e => setFilters({...filters, inStock: e.target.checked})} className="w-4 h-4 rounded border-slate-300 text-teal-500" /><span className="text-sm text-slate-700">Только в наличии</span></label>
                 <Button onClick={applyFilters} className="w-full bg-teal-500 hover:bg-teal-600 text-white rounded-xl h-9 text-sm">Применить</Button>
               </div>
             )}
@@ -1091,16 +1096,16 @@ export default function CatalogPage() {
             {!searchQuery && !categoryId ? (
               <>
                 {/* Popular Products — теперь первыми */}
-                <PopularProducts />
+                {layout.show_popular !== false && <PopularProducts embedded />}
 
                 {/* Banners + Categories — отображаются ПОД блоком "Популярные товары" */}
-                <div className="mb-8 mt-4">
+                <div className="mt-8">
                   {/* Promo banner — auto-appears when there are active discounts */}
-                  <DiscountPromoBanner onOpenDiscounts={() => selectCategory('discounted')} />
+                  {layout.show_discounts !== false && <DiscountPromoBanner onOpenDiscounts={() => selectCategory('discounted')} />}
                   {/* New products banner — auto-appears when there are products with is_new */}
-                  <NewProductsBanner onOpenNew={() => selectCategory('new')} />
+                  {layout.show_new !== false && <NewProductsBanner onOpenNew={() => selectCategory('new')} />}
 
-                  <div className="flex items-center gap-3 mb-4 mt-4">
+                  <div className="flex items-center gap-3 mb-4">
                     <div className="w-10 h-10 rounded-xl bg-teal-500/10 flex items-center justify-center">
                       <LayoutGrid className="w-5 h-5 text-teal-600" />
                     </div>
@@ -1109,82 +1114,42 @@ export default function CatalogPage() {
                     </h2>
                   </div>
                   <div
-                    className="grid gap-3"
+                    className="grid gap-4"
+                    data-testid="catalog-category-grid"
                     style={{ gridTemplateColumns: `repeat(${effectiveColumns}, minmax(0, 1fr))` }}
                   >
-                    {/* Virtual categories: Ассортимент, Новинки, Скидки */}
-                    <motion.button
-                      onClick={() => selectCategory('assortment')}
-                      className="group glass-card transition-all duration-300 p-3 text-left hover:border-teal-400/50 bg-gradient-to-br from-slate-50 to-teal-50/30"
-                      data-testid="category-assortment"
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.98 }}
-                    >
-                      <div className="aspect-square mb-2 rounded-lg bg-gradient-to-br from-teal-400 to-cyan-500 flex items-center justify-center">
-                        <Layers className="w-12 h-12 text-white" />
-                      </div>
-                      <h3 className="font-medium text-sm transition-colors flex items-center justify-between text-slate-800 group-hover:text-teal-600">
-                        Ассортимент
-                        <ArrowRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-                      </h3>
-                    </motion.button>
-
-                    <motion.button
-                      onClick={() => selectCategory('new')}
-                      className="group glass-card transition-all duration-300 p-3 text-left hover:border-emerald-400/50 bg-gradient-to-br from-emerald-50 to-green-50/40"
-                      data-testid="category-new"
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.98 }}
-                    >
-                      <div className="aspect-square mb-2 rounded-lg bg-gradient-to-br from-emerald-400 to-green-500 flex items-center justify-center">
-                        <Sparkles className="w-12 h-12 text-white" />
-                      </div>
-                      <h3 className="font-medium text-sm transition-colors flex items-center justify-between text-slate-800 group-hover:text-emerald-600">
-                        Новинки
-                        <ArrowRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-                      </h3>
-                    </motion.button>
-
-                    <motion.button
-                      onClick={() => selectCategory('discounted')}
-                      className="group glass-card transition-all duration-300 p-3 text-left hover:border-rose-400/50 bg-gradient-to-br from-rose-50 to-pink-50/40"
-                      data-testid="category-discounted"
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.98 }}
-                    >
-                      <div className="aspect-square mb-2 rounded-lg bg-gradient-to-br from-rose-500 to-pink-500 flex items-center justify-center">
-                        <Flame className="w-12 h-12 text-white" />
-                      </div>
-                      <h3 className="font-medium text-sm transition-colors flex items-center justify-between text-slate-800 group-hover:text-rose-600">
-                        Скидки и Акции
-                        <ArrowRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-                      </h3>
-                    </motion.button>
-
-                    {categories.map((category) => (
-                      <motion.button
-                        key={category.id}
-                        onClick={() => selectCategory(category.id)}
-                        className="group glass-card transition-all duration-300 p-3 text-left hover:border-teal-400/50"
-                        data-testid={`category-${category.id}`}
-                        whileHover={{ scale: 1.02 }}
-                        whileTap={{ scale: 0.98 }}
-                      >
-                        {category.image_url && (
-                          <div className="aspect-square mb-2 overflow-hidden rounded-lg bg-slate-100">
-                            <img 
-                              src={category.image_url} 
-                              alt={category.name}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            />
+                    {categories.map((category) => {
+                      const imageUrl = categoryArtwork[category.id] || category.image_url;
+                      return (
+                        <motion.button
+                          key={category.id}
+                          onClick={() => selectCategory(category.id)}
+                          className="group glass-card flex min-w-0 flex-col items-stretch gap-2 p-3 text-left transition-colors hover:border-teal-400/50"
+                          data-testid={`category-${category.id}`}
+                          whileHover={{ scale: 1.02 }}
+                          whileTap={{ scale: 0.98 }}
+                        >
+                          <div className="aspect-[3/2] overflow-hidden rounded-lg bg-slate-100">
+                            {imageUrl ? (
+                              <img
+                                src={imageUrl}
+                                alt=""
+                                loading="lazy"
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                            ) : (
+                              <div className="grid h-full place-items-center">
+                                <Package aria-hidden="true" className="h-8 w-8 text-slate-400" />
+                              </div>
+                            )}
                           </div>
-                        )}
-                        <h3 className="font-medium text-sm transition-colors flex items-center justify-between text-slate-800 group-hover:text-teal-600">
-                          {category.name}
-                          <ArrowRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
-                        </h3>
-                      </motion.button>
-                    ))}
+                          <h3 className="flex min-h-10 items-start justify-between gap-2 text-sm font-semibold leading-5 text-slate-800 group-hover:text-teal-600">
+                            {category.name}
+                            <ArrowRight aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-teal-600" />
+                          </h3>
+                        </motion.button>
+                      );
+                    })}
                   </div>
                 </div>
               </>

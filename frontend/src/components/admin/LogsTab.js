@@ -4,6 +4,7 @@ import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
+import {SettingsHistory} from './SettingsReview';
 import { toast } from 'sonner';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -184,6 +185,7 @@ export const LogsTab = ({ isDark = false }) => {
 
   return (
     <div className="space-y-6" data-testid="logs-tab">
+      <SettingsHistory/>
       {/* Stats Cards */}
       {stats && (
         <div className="grid grid-cols-3 gap-4">

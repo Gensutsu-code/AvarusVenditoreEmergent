@@ -571,14 +571,19 @@ class ChatText(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 
 
+def _manager_chat_filter(chat_id, manager_id):
+    return {"chat_id": chat_id, "$or": [{"finder": {"$exists": False}}, {"finder.manager_id": manager_id}]}
+
+
 @router.get("/manager/chats")
 async def manager_chats(user=Depends(get_current_user)):
     _manager(user)
-    ids = [c["id"] for c in await db.users.find({"manager_id": user["id"], "role": "user"}, {"_id": 0, "id": 1}).to_list(2000)]
+    ids = [c["id"] for c in await db.users.find({"manager_id": user["id"], "role": "user", "blocked": {"$ne": True}}, {"_id": 0, "id": 1}).to_list(None)]
     chats = await db.chats.find({"user_id": {"$in": ids}}, {"_id": 0}).sort("updated_at", -1).to_list(500)
     for ch in chats:
-        ch["unread"] = await db.chat_messages.count_documents({"chat_id": ch["id"], "sender_type": "user", "read": False})
-        last = await db.chat_messages.find({"chat_id": ch["id"]}, {"_id": 0, "text": 1}).sort("created_at", -1).to_list(1)
+        allowed = _manager_chat_filter(ch["id"], user["id"])
+        ch["unread"] = await db.chat_messages.count_documents({**allowed, "sender_type": "user", "read": False})
+        last = await db.chat_messages.find(allowed, {"_id": 0, "text": 1}).sort("created_at", -1).to_list(1)
         ch["last_text"] = (last[0].get("text") or "")[:120] if last else ""
     return chats
 
@@ -595,8 +600,10 @@ async def _own_chat(manager, chat_id: str):
 async def manager_chat_messages(chat_id: str, user=Depends(get_current_user)):
     _manager(user)
     await _own_chat(user, chat_id)
-    await db.chat_messages.update_many({"chat_id": chat_id, "sender_type": "user", "read": False}, {"$set": {"read": True}})
-    return await db.chat_messages.find({"chat_id": chat_id}, {"_id": 0}).sort("created_at", 1).to_list(1000)
+    allowed = _manager_chat_filter(chat_id, user["id"])
+    await db.chat_messages.update_many({**allowed, "sender_type": "user", "read": False}, {"$set": {"read": True}})
+    messages = await db.chat_messages.find(allowed, {"_id": 0, "finder_photos": 0}).sort("created_at", -1).to_list(1000)
+    return messages[::-1]
 
 
 @router.post("/manager/chats/{chat_id}/send")
@@ -667,13 +674,6 @@ SHOWCASE_FIELDS = {**PRODUCT_PUBLIC, "purchase_price": 1, "min_price": 1, "categ
 SHOWCASE_SORT = {"name": ("name", 1), "price_asc": ("price", 1), "price_desc": ("price", -1), "stock": ("stock", -1), "new": ("created_at", -1)}
 
 
-async def _client_pricing(manager, client_id: str):
-    """Personal discount percent and individual prices of one of the manager's clients."""
-    if not client_id:
-        return None, {}
-    return await _pricing_of(await _own_client(manager, client_id))
-
-
 async def _pricing_of(client: dict):
     discount = effective_conditions(client, await get_status_conditions())["discount"] or 0
     prices = {p["product_id"]: p["price"] async for p in db.individual_prices.find({"user_id": client["id"], "active": True}, {"_id": 0, "product_id": 1, "price": 1})}
@@ -697,6 +697,21 @@ def _for_manager(p: dict, pct: float, discount, ind_prices: dict) -> dict:
     return p
 
 
+async def _manager_quotes(products, client, commission):
+    from routes.products import storefront_products
+    discount, prices = await _pricing_of(client) if client else (None, {})
+    rows = [_for_manager(p, commission, discount, prices) for p in products]
+    if client and rows:
+        # Customer prices shown to staff follow the same checkout calculation.
+        effective_client = {**client, "individual_discount": discount}
+        final = {p["id"]: p["price"] for p in await storefront_products(rows, effective_client)
+                 if p.get("final_prices")}
+        for row in rows:
+            if row["id"] in final:
+                row["client_price"] = final[row["id"]]
+    return rows
+
+
 @router.get("/manager/products")
 async def manager_products(search: str = "", in_stock: bool = False, category_id: str = "", manufacturer: str = "", sort: str = "name",
                            client_id: str = "", ids: str = "", user=Depends(get_current_user)):
@@ -716,10 +731,10 @@ async def manager_products(search: str = "", in_stock: bool = False, category_id
         q["id"] = {"$in": ids.split(",")}
     from database import manager_commission_percent
     pct = await manager_commission_percent(user["id"]) or 0
-    discount, ind_prices = await _client_pricing(user, client_id)
+    client = await _own_client(user, client_id) if client_id else None
     field, direction = SHOWCASE_SORT.get(sort, SHOWCASE_SORT["name"])
     products = await db.products.find(q, SHOWCASE_FIELDS).sort(field, direction).to_list(500)
-    products = [_for_manager(p, pct, discount, ind_prices) for p in products]
+    products = await _manager_quotes(products, client, pct)
     if sort == "commission":
         products.sort(key=lambda p: -p["commission"])
     return products
@@ -741,8 +756,8 @@ async def manager_product(product_id: str, client_id: str = "", user=Depends(get
     if not p:
         raise HTTPException(status_code=404, detail="Товар не найден")
     from database import manager_commission_percent
-    discount, ind_prices = await _client_pricing(user, client_id)
-    p = _for_manager(p, await manager_commission_percent(user["id"]) or 0, discount, ind_prices)
+    client = await _own_client(user, client_id) if client_id else None
+    p = (await _manager_quotes([p], client, await manager_commission_percent(user["id"]) or 0))[0]
     levels = await db.stock_levels.find({"product_id": product_id, "quantity": {"$gt": 0}}, {"_id": 0, "warehouse_id": 1, "quantity": 1}).to_list(500)
     whs = {w["id"]: w async for w in db.warehouses.find({"id": {"$in": [l["warehouse_id"] for l in levels]}}, {"_id": 0, "id": 1, "name": 1, "region": 1})}
     p["warehouses"] = [{"name": whs[l["warehouse_id"]].get("name", ""), "region": whs[l["warehouse_id"]].get("region", ""), "quantity": l["quantity"]} for l in levels if l["warehouse_id"] in whs]
@@ -760,16 +775,17 @@ class SelectionIn(BaseModel):
 async def send_selection(user_id: str, data: SelectionIn, user=Depends(get_current_user)):
     """Saves a list of products for the client: he sees it in his account with his own prices."""
     _manager(user)
-    await _own_client(user, user_id)
-    discount, ind_prices = await _client_pricing(user, user_id)
-    items, total = [], 0.0
-    for it in data.items:
-        p = await db.products.find_one({"id": it.get("product_id")}, SHOWCASE_FIELDS)
-        if not p or any(x["product_id"] == p["id"] for x in items):
-            continue
-        qty = max(1, int(it.get("quantity") or 1))
-        total += _for_manager(p, 0, discount, ind_prices)["client_price"] * qty
-        items.append({"product_id": p["id"], "quantity": qty})
+    client = await _own_client(user, user_id)
+    quantities = {}
+    for item in data.items:
+        product_id, quantity = item.get("product_id"), item.get("quantity", 1)
+        if not isinstance(product_id, str) or type(quantity) is not int or not 1 <= quantity <= 10000:
+            raise HTTPException(422, "Проверьте товары и количество")
+        quantities.setdefault(product_id, quantity)
+    docs = await db.products.find({"id": {"$in": list(quantities)}}, SHOWCASE_FIELDS).to_list(len(quantities))
+    quotes = {p["id"]: p for p in await _manager_quotes(docs, client, 0)}
+    items = [{"product_id": pid, "quantity": qty} for pid, qty in quantities.items() if pid in quotes]
+    total = sum(quotes[item["product_id"]]["client_price"] * item["quantity"] for item in items)
     if not items:
         raise HTTPException(status_code=404, detail="Товары не найдены")
     doc = {"id": str(uuid.uuid4()), "user_id": user_id, "manager_id": user["id"], "manager_name": user.get("name", ""),
@@ -782,16 +798,21 @@ async def send_selection(user_id: str, data: SelectionIn, user=Depends(get_curre
 @router.get("/my-selections")
 async def my_selections(user=Depends(get_current_user)):
     """Client account: selections from his manager with today's prices and stock."""
-    discount, ind_prices = await _pricing_of(user)
+    selections = await db.manager_selections.find({"user_id": user["id"], "deleted_at": None},
+        {"_id": 0}).sort("created_at", -1).limit(50).to_list(50)
+    ids = {item["product_id"] for selection in selections for item in selection["items"]}
+    if not ids:
+        return []
+    docs = await db.products.find({"id": {"$in": list(ids)}},
+                                  {**SHOWCASE_FIELDS, "manual_available": 1}).to_list(len(ids))
+    products = {p["id"]: p for p in await _manager_quotes(docs, user, 0)}
     out = []
-    async for s in db.manager_selections.find({"user_id": user["id"], "deleted_at": None}, {"_id": 0}).sort("created_at", -1).limit(50):
-        products = {p["id"]: p async for p in db.products.find({"id": {"$in": [i["product_id"] for i in s["items"]]}}, {**SHOWCASE_FIELDS, "manual_available": 1})}
+    for s in selections:
         items = []
         for i in s["items"]:
             p = products.get(i["product_id"])
             if not p:
                 continue
-            p = _for_manager(p, 0, discount, ind_prices)
             items.append({"product_id": p["id"], "name": p.get("name", ""), "article": p.get("article", ""), "manufacturer": p.get("manufacturer", ""),
                           "image_url": p.get("image_url"), "quantity": i["quantity"], "price": p["client_price"], "stock": max(0, p.get("stock") or 0)})
         out.append({"id": s["id"], "manager_name": s.get("manager_name", ""), "note": s.get("note", ""), "created_at": s["created_at"], "items": items,
@@ -865,6 +886,7 @@ class ManagerOrderItem(BaseModel):
 
 
 class ManagerOrderIn(BaseModel):
+    request_id: Optional[str] = Field(default=None, min_length=8, max_length=128)
     items: list[ManagerOrderItem] = Field(min_length=1, max_length=200)
     payment_method: str = "cash"  # cash | card | balance | deferral
     full_name: str = Field(default="", max_length=200)
@@ -877,37 +899,35 @@ class ManagerOrderIn(BaseModel):
 async def manager_create_order(user_id: str, data: ManagerOrderIn, user=Depends(get_current_user)):
     """Places an order on behalf of the manager's client, on the client's own conditions and limits."""
     _manager(user)
-    await _own_client(user, user_id)
+    client = await db.users.find_one({"id": user_id, "role": "user", "manager_id": user["id"],
+                                      "blocked": {"$ne": True}},
+                                     {"_id": 0, "password": 0, "password_plain": 0, "plain_password": 0})
+    if not client:
+        raise HTTPException(404, "Клиент не найден среди ваших клиентов")
     if data.payment_method not in ("cash", "card", "balance", "deferral"):
         raise HTTPException(status_code=400, detail="Недоступный способ оплаты")
     from models import OrderCreate
-    from routes.orders import create_order
-    client = await db.users.find_one({"id": user_id}, {"_id": 0, "password": 0, "password_plain": 0, "plain_password": 0})
+    from routes.orders import _submit_purchase, manager_order
     eff = effective_conditions(client, await get_status_conditions())
     client.update({"customer_status": eff["customer_status"], "individual_discount": eff["discount"], "delivery_cost": eff["delivery_cost"]})
-    for it in data.items:
-        p = await db.products.find_one({"id": it.product_id}, {"_id": 0, "name": 1, "stock": 1})
-        if not p:
-            raise HTTPException(status_code=404, detail="Товар не найден")
-        if (p.get("stock") or 0) < it.quantity:
-            raise HTTPException(status_code=400, detail=f"Недостаточно на складе: {p.get('name')}")
     payload = OrderCreate(
         full_name=data.full_name.strip() or client.get("name", ""), address=data.address.strip(), phone=data.phone.strip(),
         comment=data.comment.strip() or None, payment_method=data.payment_method,
         pay_with_balance=data.payment_method == "balance", pay_later=data.payment_method == "card",
     )
-    # the client's own cart is kept aside while the manager's order is being placed
-    saved = await db.carts.find_one({"user_id": user_id}, {"_id": 0, "items": 1})
-    await db.carts.update_one({"user_id": user_id}, {"$set": {"items": [i.model_dump() for i in data.items]}}, upsert=True)
-    from routes.orders import manager_order
+    cart = {"items": [item.model_dump() for item in data.items]}
+    key = f"manager:{user['id']}:{data.request_id}" if data.request_id else None
     token = manager_order.set(True)
     try:
-        order = await create_order(payload, user=client)
+        order = await _submit_purchase(payload, client, cart, None, key)
     finally:
         manager_order.reset(token)
-        await db.carts.update_one({"user_id": user_id}, {"$set": {"items": (saved or {}).get("items", [])}}, upsert=True)
-    order_id = order["id"] if isinstance(order, dict) else order.id
-    await db.orders.update_one({"id": order_id}, {"$set": {"created_by_manager_id": user["id"], "created_by_manager_name": user.get("name", "")}})
-    await notify_user(user_id, "order", "Заказ оформлен менеджером", f"Менеджер {user.get('name', '')} оформил для вас заказ #{order_id[:8]}", "/orders")
+    order_id = order["id"]
+    attributed = await db.orders.update_one(
+        {"id": order_id, "created_by_manager_id": {"$exists": False}},
+        {"$set": {"created_by_manager_id": user["id"], "created_by_manager_name": user.get("name", "")}})
+    if attributed.modified_count:
+        await notify_user(user_id, "order", "Заказ оформлен менеджером",
+                          f"Менеджер {user.get('name', '')} оформил для вас заказ #{order_id[:8]}", "/orders")
     saved_order = await db.orders.find_one({"id": order_id}, {"_id": 0, "id": 1, "total": 1, "status": 1, "payment_method": 1})
     return saved_order

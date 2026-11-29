@@ -39,12 +39,16 @@ from .invoices import router as invoices_router
 from .parts_finder import router as parts_finder_router
 from .cart_discount_requests import router as cart_discount_requests_router
 from .promo_codes import router as promo_codes_router
+from .partner_club import router as partner_club_router
+from .admin_workspace_v22 import router as admin_workspace_router
 
 # Create main API router
 api_router = APIRouter(prefix="/api")
 
 # Include all sub-routers
 api_router.include_router(auth_router)
+api_router.include_router(partner_club_router)
+api_router.include_router(admin_workspace_router)
 api_router.include_router(ai_router)
 api_router.include_router(staff_router)
 api_router.include_router(garage_router)

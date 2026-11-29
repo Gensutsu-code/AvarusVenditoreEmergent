@@ -28,7 +28,7 @@ export default function TelegramTab({
     setDiagLoading(true);
     try {
       const res = await axios.get(`${API}/admin/telegram/diagnostics`);
-      setDiag(res.data);
+      setDiag(res.data?.checks && res.data?.env ? res.data : null);
     } catch (err) {
       toast.error('Не удалось загрузить диагностику');
     } finally {
@@ -313,7 +313,7 @@ export default function TelegramTab({
               «Установить webhook» нужно нажать после деплоя или смены домена. «Тест в Telegram» отправит сообщение от бота — если придёт, связь работает.
             </p>
           </div>
-        ) : null}
+        ) : <p className="text-sm text-slate-500">Данные диагностики недоступны.</p>}
       </div>
     </div>
   );

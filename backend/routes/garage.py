@@ -82,7 +82,10 @@ async def get_garage(user=Depends(get_current_user)):
             p["quantity"] += i.get("quantity") or 0
             p["times"] += 1
     pids = list({pid for d in parts.values() for pid in d})
-    live = {p["id"]: p for p in await db.products.find({"id": {"$in": pids}}, {"_id": 0, "id": 1, "price": 1, "stock": 1, "image_url": 1}).to_list(len(pids) or 1)}
+    from routes.products import storefront_products
+    live_products = await db.products.find({"id": {"$in": pids}},
+        {"_id": 0, "id": 1, "price": 1, "stock": 1, "image_url": 1}).to_list(len(pids) or 1)
+    live = {p["id"]: p for p in await storefront_products(live_products, user)}
     for v in vehicles:
         rows = list(parts[v["id"]].values())
         for r in rows:

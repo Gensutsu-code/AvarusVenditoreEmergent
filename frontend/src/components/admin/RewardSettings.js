@@ -16,7 +16,7 @@ const SYSTEMS = [
   { key: 'cashback', title: 'Кэшбэк', icon: Wallet },
 ];
 
-export const RewardSettings = () => {
+export const RewardSettings = ({ rulesOnly = false }) => {
   const [settings, setSettings] = useState(null);
   const [targets, setTargets] = useState({ categories: [], warehouses: [], manufacturers: [] });
   const [saving, setSaving] = useState(false);
@@ -66,8 +66,8 @@ export const RewardSettings = () => {
               <span className={`ml-2 w-2 h-2 rounded-full ${settings[key].enabled ? 'bg-emerald-500' : 'bg-slate-300'}`} />
             </TabsTrigger>
           ))}
-          <TabsTrigger value="clients" data-testid="reward-tab-clients">Клиенты</TabsTrigger>
-          <TabsTrigger value="withdrawals" data-testid="reward-tab-withdrawals">Вывод кэшбэка</TabsTrigger>
+          {!rulesOnly && <TabsTrigger value="clients" data-testid="reward-tab-clients">Клиенты</TabsTrigger>}
+          {!rulesOnly && <TabsTrigger value="withdrawals" data-testid="reward-tab-withdrawals">Вывод кэшбэка</TabsTrigger>}
         </TabsList>
         {SYSTEMS.map(({ key, title }) => (
           <TabsContent key={key} value={key} className="pt-5">
@@ -80,8 +80,8 @@ export const RewardSettings = () => {
             />
           </TabsContent>
         ))}
-        <TabsContent value="clients" className="pt-5"><RewardClients /></TabsContent>
-        <TabsContent value="withdrawals" className="pt-5"><CashbackWithdrawals /></TabsContent>
+        {!rulesOnly && <TabsContent value="clients" className="pt-5"><RewardClients /></TabsContent>}
+        {!rulesOnly && <TabsContent value="withdrawals" className="pt-5"><CashbackWithdrawals /></TabsContent>}
       </Tabs>
     </div>
   );

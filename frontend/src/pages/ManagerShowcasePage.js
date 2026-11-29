@@ -1,3 +1,4 @@
+import { getWorkspacePreferences, MANAGER_SORTS } from '../lib/workspacePreferences';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import axios from 'axios';
@@ -9,8 +10,7 @@ import { useAuth } from '../context/AuthContext';
 import { useManagerDraft } from '../lib/managerDraft';
 import { money } from '../components/staff/ManagerStats';
 
-const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
-const SORTS = [['name', 'По названию'], ['price_asc', 'Сначала дешёвые'], ['price_desc', 'Сначала дорогие'], ['stock', 'Больше в наличии'], ['commission', 'Больше мой доход'], ['new', 'Сначала новые']];
+const API = `${process.env.REACT_APP_BACKEND_URL || ''}/api`;
 const sel = 'h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm focus:outline-none focus:border-teal-400';
 
 const Stock = ({ p }) => (
@@ -72,7 +72,10 @@ export default function ManagerShowcasePage() {
   const draft = useManagerDraft();
   const clients = useClients(isManager);
   const [filters, setFilters] = useState({ categories: [], manufacturers: [] });
-  const [q, setQ] = useState({ search: '', category_id: '', manufacturer: '', in_stock: false, sort: 'name' });
+  const [q, setQ] = useState(() => {
+    const defaults = getWorkspacePreferences('manager_workspace');
+    return { search: '', category_id: '', manufacturer: '', in_stock: defaults.showcaseStock === 'in_stock', sort: defaults.sort };
+  });
   const [view, setView] = useState(() => localStorage.getItem('manager_showcase_view') || 'grid');
   const [products, setProducts] = useState(null);
   const clientId = clients.some((c) => c.id === draft.clientId) ? draft.clientId : '';
@@ -98,7 +101,7 @@ export default function ManagerShowcasePage() {
           <div className="relative flex-1 min-w-[240px]"><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><Input value={q.search} onChange={set('search')} placeholder="Название, артикул, кросс-номер, производитель — можно несколько слов" className="pl-9 rounded-xl" data-testid="showcase-search" /></div>
           <select value={q.category_id} onChange={set('category_id')} className={sel} data-testid="showcase-category"><option value="">Все категории</option>{filters.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           <select value={q.manufacturer} onChange={set('manufacturer')} className={sel} data-testid="showcase-manufacturer"><option value="">Все производители</option>{filters.manufacturers.map((m) => <option key={m} value={m}>{m}</option>)}</select>
-          <select value={q.sort} onChange={set('sort')} className={sel} data-testid="showcase-sort">{SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          <select value={q.sort} onChange={set('sort')} className={sel} data-testid="showcase-sort">{MANAGER_SORTS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
           <ClientSelect clients={clients} value={clientId} onChange={draft.setClientId} />
           <label className="flex items-center gap-2 text-sm text-slate-600 cursor-pointer"><input type="checkbox" checked={q.in_stock} onChange={set('in_stock')} className="w-4 h-4 accent-teal-500" data-testid="showcase-in-stock" />Только в наличии</label>
           <div className="inline-flex p-1 rounded-xl bg-slate-100 ml-auto" data-testid="showcase-view-switch">

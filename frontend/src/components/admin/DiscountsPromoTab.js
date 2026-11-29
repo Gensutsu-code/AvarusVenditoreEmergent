@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { useFeatures } from '../../context/FeaturesContext';
 import axios from 'axios';
 import { toast } from 'sonner';
@@ -389,31 +390,34 @@ export const ProductDiscountsSection = ({ isDark }) => {
 };
 
 // ===================== MAIN TAB =====================
-export default function DiscountsPromoTab({ isDark = false, bannerSlot = null, paymentSlot = null }) {
+export default function DiscountsPromoTab({ isDark = false, bannerSlot = null, paymentSlot = null, showCart = true, promoLink }) {
   const { isEnabled } = useFeatures();
   const tabs = [
     ...(isEnabled('discounts') ? [{ id: 'products', label: 'Товарные скидки', icon: Percent }] : []),
     ...(isEnabled('promo_codes') ? [{ id: 'promo', label: 'Промокоды', icon: Ticket }] : []),
-    ...(isEnabled('cart_discounts') ? [{ id: 'cart', label: 'Скидки на корзину', icon: ShoppingCart }] : []),
+    ...(showCart && isEnabled('cart_discounts') ? [{ id: 'cart', label: 'Скидки на корзину', icon: ShoppingCart }] : []),
     ...(paymentSlot ? [{ id: 'payment', label: 'За способ оплаты', icon: CreditCard }] : []),
     ...(bannerSlot && isEnabled('promo_banner') ? [{ id: 'banner', label: 'Акционный баннер', icon: Megaphone }] : []),
   ];
   const [picked, setSub] = useState('products');
-  const sub = tabs.some((t) => t.id === picked) ? picked : tabs[0]?.id;
+  const localTabs = promoLink ? tabs.filter(t => t.id !== 'promo') : tabs;
+  const sub = localTabs.some(t => t.id === picked) ? picked : localTabs[0]?.id;
 
   return (
     <div className="space-y-5" data-testid="discounts-promo-tab">
       <div>
         <h2 className={`text-lg font-bold ${isDark ? 'text-white' : 'text-zinc-900'}`}>Скидки и акции</h2>
-        <p className="text-sm text-slate-400">Скидки товаров, оптовые пороги, промокоды, скидки на корзину и акционный баннер — в одном месте.</p>
+
       </div>
 
-      <div className={`inline-flex rounded-xl p-1 ${isDark ? 'bg-zinc-800' : 'bg-slate-100'}`}>
+      <div className={`inline-flex flex-wrap gap-1 rounded-xl p-1 ${isDark ? 'bg-zinc-800' : 'bg-slate-100'}`}>
         {tabs.map((t) => {
           const Icon = t.icon;
           const active = sub === t.id;
           return (
-            <button key={t.id} onClick={() => setSub(t.id)} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${active ? 'bg-gradient-to-r from-teal-500 to-emerald-500 text-white shadow' : (isDark ? 'text-zinc-400 hover:text-zinc-200' : 'text-slate-500 hover:text-slate-700')}`} data-testid={`discounts-subtab-${t.id}`}>
+            t.id === 'promo' && promoLink
+              ? <Link key={t.id} to={promoLink} className="flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-teal-700 hover:bg-white" data-testid="discounts-subtab-promo"><Icon className="w-4 h-4" />{t.label}</Link>
+              : <button key={t.id} onClick={() => setSub(t.id)} className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold transition-all ${active ? 'bg-gradient-to-r from-teal-500 to-emerald-500 text-white shadow' : (isDark ? 'text-zinc-400 hover:text-zinc-200' : 'text-slate-500 hover:text-slate-700')}`} data-testid={`discounts-subtab-${t.id}`}>
               <Icon className="w-4 h-4" />{t.label}
             </button>
           );

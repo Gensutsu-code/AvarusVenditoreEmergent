@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { motion } from 'framer-motion';
-import { Warehouse, Package, TrendingUp, TrendingDown, Wallet, AlertTriangle, Plus, Minus, ArrowDownCircle, ArrowUpCircle, ShoppingCart, Trash2, Loader2, Coins, MapPin, Pencil, ArrowRightLeft, ClipboardCheck, RotateCcw, Scale } from 'lucide-react';
+import { Warehouse, Package, TrendingUp, TrendingDown, Wallet, AlertTriangle, Plus, ArrowDownCircle, ArrowUpCircle, ShoppingCart, Trash2, Loader2, Coins, MapPin, Pencil, ArrowRightLeft, ClipboardCheck, RotateCcw, Scale } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../components/ui/dialog';
@@ -11,22 +11,14 @@ import { toast } from 'sonner';
 import { RegionsPanel } from '../components/admin/RegionsPanel';
 import { LocationPicker } from '../components/WarehouseMap';
 import { InventoryTab } from '../components/admin/InventoryTab';
+import { ProductStockThresholds } from '../components/admin/ProductStockThresholds';
 import { StockControl } from '../components/admin/StockControl';
+import { SaveAdminList } from '../components/admin/AdminSavedLists';
+import { OrderWarehouseReserve } from '../components/admin/OrderConnections';
 import { useLive } from '../lib/live';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const fmt = (p) => new Intl.NumberFormat('ru-RU').format(Math.round(p || 0));
-
-const TABS = [
-  { id: 'stock', label: 'Остатки' },
-  { id: 'warehouses', label: 'Склады' },
-  { id: 'receipts', label: 'Приёмки' },
-  { id: 'inventory', label: 'Инвентаризация' },
-  { id: 'movements', label: 'Движения' },
-  { id: 'cogs', label: 'Прибыль' },
-  { id: 'delivery', label: 'Доставка' },
-  { id: 'finance', label: 'Финансы' },
-];
 
 const DELIVERY_STATES = [
   { key: 'in_region', title: 'Свой регион', hint: 'Товар есть на складе в регионе клиента' },
@@ -34,6 +26,10 @@ const DELIVERY_STATES = [
   { key: 'out_of_stock', title: 'Нет в наличии', hint: 'Товара нет ни на одном складе' },
 ];
 
+const coordinate = (value, limit) => {
+  const n = value == null || value === '' ? NaN : Number(value);
+  return Number.isFinite(n) && Math.abs(n) <= limit ? n : null;
+};
 const cfgColorFallback = (c) => (typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c)) ? c : '#000000';
 const _d2 = (n) => { const d = new Date(); d.setDate(d.getDate() + (n || 0)); return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const deliveryPreviewDate = (min, max) => (min === max ? _d2(min) : `${_d2(min)} – ${_d2(max)}`);
@@ -43,7 +39,7 @@ const MV = {
   writeoff: { label: 'Списание', color: 'text-rose-600 bg-rose-50', icon: ArrowUpCircle, sign: '−' },
   sale: { label: 'Продажа', color: 'text-indigo-600 bg-indigo-50', icon: ShoppingCart, sign: '−' },
   transfer: { label: 'Перемещение', color: 'text-blue-600 bg-blue-50', icon: ArrowRightLeft, sign: '' },
-  inventory: { label: 'Инвентаризация', color: 'text-amber-600 bg-amber-50', icon: ClipboardCheck },
+  inventory: { label: 'Инвентаризация', color: 'text-teal-600 bg-teal-50', icon: ClipboardCheck },
   adjustment: { label: 'Корректировка', color: 'text-slate-600 bg-slate-100', icon: Pencil },
   correction: { label: 'Сверка', color: 'text-slate-600 bg-slate-100', icon: Scale },
   return: { label: 'Возврат', color: 'text-teal-600 bg-teal-50', icon: RotateCcw, sign: '+' },
@@ -56,17 +52,26 @@ const mvSign = (m) => { const c = MV[m.type] || {}; if (c.sign !== undefined) re
 const firstOfMonth = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1).toISOString().slice(0, 10); };
 const today = () => new Date().toISOString().slice(0, 10);
 
-export default function AdminWarehousePage({ embedded = false }) {
+export default function AdminWarehousePage({ embedded = true, sub = 'stock' }) {
+  const [params] = useSearchParams();
+  const location = useLocation();
+  if (sub==='stock' && params.get('reserveOrder')) return <OrderWarehouseReserve id={params.get('reserveOrder')}/>;
+  return <WarehousePanel key={sub==='stock' ? sub+location.key : sub} embedded={embedded} tab={sub} />;
+}
+
+function WarehousePanel({ embedded, tab }) {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
-  const [tab, setTab] = useState('stock');
   const [loading, setLoading] = useState(true);
 
   const [stockData, setStockData] = useState({ items: [], summary: {} });
-  const [search, setSearch] = useState('');
-  const [whSort, setWhSort] = useState('name');
-  const [whHideOOS, setWhHideOOS] = useState(false);
-  const [onlyLow, setOnlyLow] = useState(false);
+  const [query] = useSearchParams();
+  const [search, setSearch] = useState(()=>tab==='stock' ? query.get('search') || '' : '');
+  const [whSort, setWhSort] = useState(()=>query.get('sort') || 'name');
+  const [whHideOOS, setWhHideOOS] = useState(()=>query.get('available')==='1');
+  const lowFilter = query.get('low') === '1';
+  const [onlyLow, setOnlyLow] = useState(lowFilter);
+  useEffect(() => { setOnlyLow(lowFilter); }, [lowFilter]);
   const [movements, setMovements] = useState([]);
   const [mvFilter, setMvFilter] = useState('');
   const [finance, setFinance] = useState(null);
@@ -103,18 +108,25 @@ export default function AdminWarehousePage({ embedded = false }) {
   const reloadRegions = () => Promise.all([fetchRegions(), fetchWarehouses(), fetchStock()]);
   const saveWarehouse = async () => {
     if (!whForm?.name?.trim() || !whForm?.region?.trim()) { toast.error('Укажите название и выберите регион'); return; }
+    const parseCoordinate = value => value == null || value === '' ? null : Number(value);
+    const lat = parseCoordinate(whForm.lat);
+    const lng = parseCoordinate(whForm.lng);
+    if ((lat === null) !== (lng === null) || (lat !== null && (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180))) {
+      toast.error('Проверьте широту и долготу точки');
+      return;
+    }
     setSubmitting(true);
     try {
       const payload = {
         name: whForm.name, region: whForm.region, address: whForm.address || '',
         phone: whForm.phone || '', hours: whForm.hours || '',
-        lat: typeof whForm.lat === 'number' ? whForm.lat : null,
-        lng: typeof whForm.lng === 'number' ? whForm.lng : null,
+        lat, lng,
         is_public: whForm.is_public !== false,
       };
       if (whForm.id) await axios.put(`${API}/admin/warehouses/${whForm.id}`, payload);
       else await axios.post(`${API}/admin/warehouses`, payload);
       toast.success('Склад сохранён');
+      window.dispatchEvent(new Event('avopt:warehouses-changed'));
       setWhForm(null);
       await Promise.all([fetchWarehouses(), fetchStock(), fetchRegions()]);
     } catch (e) { toast.error(e.response?.data?.detail || 'Ошибка'); } finally { setSubmitting(false); }
@@ -123,6 +135,7 @@ export default function AdminWarehousePage({ embedded = false }) {
     try {
       await axios.delete(`${API}/admin/warehouses/${id}`);
       toast.success('Склад удалён');
+      window.dispatchEvent(new Event('avopt:warehouses-changed'));
       await Promise.all([fetchWarehouses(), fetchStock()]);
     } catch (e) { toast.error(e.response?.data?.detail || 'Ошибка'); }
   };
@@ -169,9 +182,18 @@ export default function AdminWarehousePage({ embedded = false }) {
     setDelivery(res.data);
   };
   const saveDelivery = async () => {
+    for (const { key, title } of DELIVERY_STATES) {
+      const row = delivery?.[key];
+      if (!row?.label?.trim() || !/^#[0-9a-f]{6}$/i.test(row.color) || !Number.isSafeInteger(row.days_min) ||
+        !Number.isSafeInteger(row.days_max) || row.days_min < 0 || row.days_max < row.days_min) {
+        toast.error(`Проверьте название, цвет и диапазон дней для «${title}»`);
+        return;
+      }
+    }
     setSubmitting(true);
     try {
       await axios.put(`${API}/admin/delivery-display`, delivery);
+      window.dispatchEvent(new Event('avopt:delivery-settings-changed'));
       toast.success('Настройки доставки сохранены');
     } catch (e) { toast.error(e.response?.data?.detail || 'Ошибка'); } finally { setSubmitting(false); }
   };
@@ -226,20 +248,40 @@ export default function AdminWarehousePage({ embedded = false }) {
     const res = await axios.get(`${API}/admin/warehouse/movements`, { params: f ? { type: f } : {} });
     setMovements(res.data);
   };
-  const fetchFinance = async () => {
-    const res = await axios.get(`${API}/admin/finance`, { params: { start: `${finStart}T00:00:00+00:00`, end: `${finEnd}T23:59:59+00:00` } });
+  const fetchFinance = async (start = finStart, end = finEnd) => {
+    const res = await axios.get(`${API}/admin/finance`, { params: { start: `${start}T00:00:00+00:00`, end: `${end}T23:59:59+00:00` } });
     setFinance(res.data);
   };
 
   useEffect(() => {
     if (authLoading) return;
     if (!user || user.role !== 'admin') { if (!embedded) navigate('/login'); return; }
-    Promise.all([fetchStock(), fetchMovements(), fetchFinance(), fetchReceipts(), fetchCogs(), fetchWarehouses(), fetchDelivery(), fetchRegions()]).catch(() => toast.error('Ошибка загрузки')).finally(() => setLoading(false));
-    axios.get(`${API}/stock-sync-settings`).then(r => setGlobalSync(r.data.stock_sync_enabled)).catch(() => {});
-    // eslint-disable-next-line
-  }, [user, authLoading, navigate]);
+    const loadStockSettings = [fetchStock, () => axios.get(`${API}/stock-sync-settings`).then(r => setGlobalSync(r.data.stock_sync_enabled))];
+    const loaders = {
+      stock: loadStockSettings,
+      'stock-settings': loadStockSettings,
+      moves: [fetchStock, fetchWarehouses],
+      inventory: [fetchStock, fetchWarehouses],
+      history: [fetchMovements],
+      warehouses: [fetchWarehouses, fetchRegions],
+      'map-settings': [fetchWarehouses, fetchRegions],
+      receipts: [fetchReceipts, fetchWarehouses, fetchStock],
+      analytics: [fetchStock, fetchCogs, fetchFinance],
+      finance: [fetchFinance],
+      delivery: [fetchDelivery],
+    };
+    let active = true;
+    Promise.all((loaders[tab] || []).map(load => load()))
+      .catch(() => { if (active) toast.error('Ошибка загрузки'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, user, authLoading, navigate, embedded]);
 
-  useLive(() => { fetchStock().catch(() => {}); fetchMovements().catch(() => {}); }, 15000, !loading);
+  useLive(() => {
+    if (tab === 'history') return fetchMovements().catch(() => {});
+    return fetchStock().catch(() => {});
+  }, 15000, !loading && ['stock', 'moves', 'history'].includes(tab));
 
   const saveMinStock = async (it, raw) => {
     const value = raw === '' ? null : Number(raw);
@@ -336,35 +378,78 @@ export default function AdminWarehousePage({ embedded = false }) {
 
   if (!user || user.role !== 'admin') return null;
   const s = stockData.summary || {};
+  const preset = new URLSearchParams({sub:'stock'});
+  if(search.trim()) preset.set('search',search.trim());
+  if(whSort!=='name') preset.set('sort',whSort);
+  if(onlyLow) preset.set('low','1');
+  if(whHideOOS) preset.set('available','1');
+
+  const operationProducts = (tab === 'moves' || tab === 'receipts') && (
+    <div className="space-y-3">
+      <form className="flex gap-2" onSubmit={e => { e.preventDefault(); fetchStock().catch(() => toast.error('Ошибка поиска')); }}>
+        <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Название, артикул или бренд" className="max-w-md" aria-label="Поиск товара" />
+        <Button type="submit" variant="outline">Найти</Button>
+      </form>
+      {selected.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-teal-50 p-3">
+          <span>Выбрано товаров: {selected.length}</span>
+          {tab === 'receipts' ? (
+            <Button onClick={() => openBulkMv('receipt')} data-testid="bulk-receipt-btn">Массовая приёмка</Button>
+          ) : (
+            <Button onClick={() => openBulkMv('writeoff')} data-testid="bulk-writeoff-btn">Массовое списание</Button>
+          )}
+          <Button variant="ghost" onClick={() => setSelected([])}>Сбросить</Button>
+        </div>
+      )}
+      <div className="overflow-x-auto rounded-xl border bg-white">
+        <table className="w-full text-left text-sm">
+          <thead className="bg-slate-50 text-slate-600">
+            <tr>
+              <th className="p-3"><input type="checkbox" checked={allVisibleSelected} onChange={toggleSelectAll} aria-label="Выбрать все показанные товары" /></th>
+              <th className="p-3">Товар</th>
+              <th className="p-3">Остаток</th>
+              <th className="p-3 text-right">Действия</th>
+            </tr>
+          </thead>
+          <tbody>
+            {displayedStockItems.length === 0 && <tr><td colSpan={4} className="p-6 text-center text-slate-500">Товары не найдены</td></tr>}
+            {displayedStockItems.map(it => (
+              <tr key={it.id} className="border-t">
+                <td className="p-3"><input type="checkbox" checked={selected.includes(it.id)} onChange={() => toggleSelect(it.id)} aria-label={`Выбрать ${it.name}`} /></td>
+                <td className="p-3"><span className="font-medium">{it.name}</span><div className="text-xs text-slate-500">{it.manufacturer} · {it.article}</div></td>
+                <td className="p-3">{fmt(it.stock)}</td>
+                <td className="p-3">
+                  <div className="flex flex-wrap justify-end gap-2">
+                    {tab === 'receipts' ? (
+                      <Button variant="outline" size="sm" onClick={() => openMv(it, 'receipt')} data-testid={`wh-receipt-${it.id}`}>Приход</Button>
+                    ) : (
+                      <>
+                        <Button variant="outline" size="sm" onClick={() => {
+                          setTransferModal({ product: it });
+                          setTrFrom(it.warehouses?.[0]?.warehouse_id || ''); setTrTo(''); setTrQty('');
+                        }} disabled={!it.warehouses?.length || warehouses.length < 2} data-testid={`wh-transfer-${it.id}`}>Переместить</Button>
+                        <Button variant="outline" size="sm" onClick={() => openMv(it, 'writeoff')} data-testid={`wh-writeoff-${it.id}`}>Списать</Button>
+                      </>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
 
   return (
     <div className={embedded ? '' : 'min-h-screen bg-slate-50'} data-testid="admin-warehouse-page">
       <div className={embedded ? '' : 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8'}>
-        <div className="flex items-center gap-4 mb-8">
-          <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 flex items-center justify-center shadow-lg shadow-amber-500/30">
-            <Warehouse className="w-6 h-6 text-white" />
-          </div>
-          <div>
-            <h1 className="text-2xl md:text-3xl font-bold text-slate-800">Склад и учёт</h1>
-            <p className="text-sm text-slate-500">Остатки, движения товаров и финансовая сводка</p>
-          </div>
-        </div>
-
-        {/* Tabs */}
-        <div className="flex gap-2 mb-6 flex-wrap">
-          {TABS.map(t => (
-            <button key={t.id} onClick={() => setTab(t.id)}
-              className={`px-4 py-2 rounded-xl text-sm font-medium transition-all ${tab === t.id ? 'bg-amber-500 text-white shadow' : 'bg-white text-slate-600 hover:bg-slate-100'}`}
-              data-testid={`warehouse-tab-${t.id}`}>{t.label}</button>
-          ))}
-        </div>
-
         {loading ? (
-          <div className="flex justify-center py-20"><Loader2 className="w-7 h-7 animate-spin text-amber-500" /></div>
+          <div className="flex justify-center py-20"><Loader2 className="w-7 h-7 animate-spin text-teal-500" /></div>
         ) : (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
             {/* STOCK TAB */}
-            {tab === 'stock' && (
+            {(tab === 'stock' || tab === 'stock-settings') && (
               <>
                 <div className="bg-white rounded-2xl p-4 shadow-sm mb-4 flex items-center justify-between gap-3 flex-wrap" data-testid="global-sync-card">
                   <div>
@@ -373,6 +458,7 @@ export default function AdminWarehousePage({ embedded = false }) {
                   </div>
                   <button
                     type="button"
+                    role="switch" aria-checked={globalSync} aria-label="Синхронизация наличия со складом"
                     onClick={toggleGlobalSync}
                     className={`relative inline-flex h-8 w-16 items-center rounded-full transition-colors duration-200 ${globalSync ? 'bg-emerald-500' : 'bg-slate-300'}`}
                     data-testid="global-sync-toggle"
@@ -381,22 +467,18 @@ export default function AdminWarehousePage({ embedded = false }) {
                   </button>
                 </div>
                 <StockControl defaultMin={s.low_stock_threshold} onChanged={() => fetchStock()} />
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">
-                  <div className="bg-white rounded-2xl p-4 shadow-sm" data-testid="wh-stat-units"><div className="flex items-center gap-2 mb-1"><Package className="w-4 h-4 text-slate-400" /><p className="text-xs text-slate-500">Единиц на складе</p></div><p className="text-xl font-bold text-slate-800">{fmt(s.total_units)}</p></div>
-                  <div className="bg-white rounded-2xl p-4 shadow-sm" data-testid="wh-stat-reserved"><div className="flex items-center gap-2 mb-1"><ShoppingCart className="w-4 h-4 text-indigo-400" /><p className="text-xs text-slate-500" title="Товары неоплаченных заказов. Они уже сняты с остатка при оформлении заказа.">В неоплаченных заказах</p></div><p className="text-xl font-bold text-indigo-600">{fmt(s.total_reserved)}</p></div>
-                  <div className="bg-white rounded-2xl p-4 shadow-sm"><div className="flex items-center gap-2 mb-1"><Coins className="w-4 h-4 text-slate-400" /><p className="text-xs text-slate-500">Стоимость (закупка)</p></div><p className="text-xl font-bold text-slate-800">{fmt(s.total_cost_value)} ₽</p></div>
-                  <div className="bg-white rounded-2xl p-4 shadow-sm"><div className="flex items-center gap-2 mb-1"><TrendingUp className="w-4 h-4 text-slate-400" /><p className="text-xs text-slate-500">Потенц. выручка</p></div><p className="text-xl font-bold text-slate-800">{fmt(s.total_revenue_value)} ₽</p></div>
-                  <div className="bg-gradient-to-br from-emerald-500 to-teal-600 text-white rounded-2xl p-4 shadow-sm" data-testid="wh-stat-profit"><div className="flex items-center gap-2 mb-1"><Wallet className="w-4 h-4 opacity-80" /><p className="text-xs opacity-80">Потенц. прибыль</p></div><p className="text-xl font-bold">{fmt(s.potential_profit)} ₽</p></div>
-                  <div className="bg-white rounded-2xl p-4 shadow-sm"><div className="flex items-center gap-2 mb-1"><AlertTriangle className="w-4 h-4 text-rose-400" /><p className="text-xs text-slate-500">Пора заказать</p></div><p className="text-xl font-bold text-rose-600" data-testid="wh-stat-low">{fmt(s.low_stock_count)}</p></div>
-                </div>
-
+                {tab === 'stock-settings' && <ProductStockThresholds items={stockData.items || []} defaultMin={s.low_stock_threshold} onChanged={fetchStock} />}
+              </>
+            )}
+            {tab === 'stock' && (
+              <>
                 <div className="flex gap-2 mb-4 flex-wrap items-center">
                   <Input value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && fetchStock()} placeholder="Поиск по названию, артикулу, бренду..." className="rounded-xl max-w-md" data-testid="wh-search-input" />
-                  <Button onClick={() => fetchStock()} className="bg-amber-500 hover:bg-amber-600 text-white rounded-xl" data-testid="wh-search-btn">Найти</Button>
+                  <Button onClick={() => fetchStock()} className="bg-teal-500 hover:bg-teal-600 text-white rounded-xl" data-testid="wh-search-btn">Найти</Button>
                   <select
                     value={whSort}
                     onChange={(e) => setWhSort(e.target.value)}
-                    className="border border-slate-200 rounded-xl px-2 h-10 text-sm bg-white focus:border-amber-400"
+                    className="border border-slate-200 rounded-xl px-2 h-10 text-sm bg-white focus:border-teal-400"
                     data-testid="wh-sort"
                   >
                     <option value="name">По названию</option>
@@ -409,7 +491,7 @@ export default function AdminWarehousePage({ embedded = false }) {
                   <button
                     onClick={() => setWhHideOOS(v => !v)}
                     className={`px-3 h-10 rounded-xl text-sm font-medium border transition-all ${
-                      whHideOOS ? 'bg-amber-500 text-white border-amber-500' : 'bg-white text-slate-600 border-slate-200 hover:border-amber-300'
+                      whHideOOS ? 'bg-teal-500 text-white border-teal-500' : 'bg-white text-slate-600 border-slate-200 hover:border-teal-300'
                     }`}
                     data-testid="wh-hide-oos"
                   >
@@ -424,26 +506,14 @@ export default function AdminWarehousePage({ embedded = false }) {
                   >
                     Пора заказать{s.low_stock_count > 0 ? ` (${s.low_stock_count})` : ''}
                   </button>
+                  <SaveAdminList href={'/admin/warehouse?'+preset} suggestedName={onlyLow?'Пора заказать':''}/>
                 </div>
-
-                {/* Bulk operations bar */}
-                {selected.length > 0 && (
-                  <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} className="flex items-center gap-3 mb-4 bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 flex-wrap" data-testid="bulk-action-bar">
-                    <span className="text-sm font-semibold text-amber-700">Выбрано товаров: {selected.length}</span>
-                    <div className="flex items-center gap-2 ml-auto flex-wrap">
-                      <Button size="sm" onClick={() => openBulkMv('receipt')} className="bg-emerald-500 hover:bg-emerald-600 text-white rounded-lg" data-testid="bulk-receipt-btn"><Plus className="w-4 h-4 mr-1.5" />Массовая приёмка</Button>
-                      <Button size="sm" onClick={() => openBulkMv('writeoff')} className="bg-rose-500 hover:bg-rose-600 text-white rounded-lg" data-testid="bulk-writeoff-btn"><Minus className="w-4 h-4 mr-1.5" />Массовое списание</Button>
-                      <button onClick={() => setSelected([])} className="text-slate-500 hover:text-slate-700 text-sm font-medium px-2" data-testid="bulk-clear">Сбросить</button>
-                    </div>
-                  </motion.div>
-                )}
 
                 <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
                       <thead className="bg-slate-50 text-slate-500 text-xs uppercase">
                         <tr>
-                          <th className="px-3 py-3 w-8"><input type="checkbox" checked={allVisibleSelected} onChange={toggleSelectAll} className="accent-amber-500" data-testid="wh-select-all" /></th>
                           <th className="text-left px-4 py-3 font-medium">Товар</th>
                           <th className="text-right px-4 py-3 font-medium">Остаток</th>
                           <th className="text-right px-4 py-3 font-medium" title="Минимальный остаток. Пусто — по умолчанию, 0 — не отслеживать">Минимум</th>
@@ -452,15 +522,13 @@ export default function AdminWarehousePage({ embedded = false }) {
                           <th className="text-right px-4 py-3 font-medium">Продажа</th>
                           <th className="text-right px-4 py-3 font-medium">Маржа</th>
                           <th className="text-right px-4 py-3 font-medium">Стоимость</th>
-                          <th className="text-right px-4 py-3 font-medium">Действия</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {stockData.items.length === 0 ? (
-                          <tr><td colSpan={10} className="text-center py-10 text-slate-400">Нет товаров</td></tr>
+                        {displayedStockItems.length === 0 ? (
+                          <tr><td colSpan={8} className="text-center py-10 text-slate-400">Нет товаров</td></tr>
                         ) : displayedStockItems.map(it => (
                           <tr key={it.id} className="border-t border-slate-100 hover:bg-slate-50" data-testid={`wh-row-${it.id}`}>
-                            <td className="px-3 py-3"><input type="checkbox" checked={selected.includes(it.id)} onChange={() => toggleSelect(it.id)} className="accent-amber-500" data-testid={`wh-select-${it.id}`} /></td>
                             <td className="px-4 py-3">
                               <p className="font-medium text-slate-800">{it.name}</p>
                               <p className="text-xs text-slate-400">{it.manufacturer ? it.manufacturer + ' · ' : ''}{it.article}</p>
@@ -479,13 +547,7 @@ export default function AdminWarehousePage({ embedded = false }) {
                             <td className="px-4 py-3 text-right text-slate-600 whitespace-nowrap">{fmt(it.price)} ₽</td>
                             <td className={`px-4 py-3 text-right font-medium whitespace-nowrap ${it.margin >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>{fmt(it.margin)} ₽</td>
                             <td className="px-4 py-3 text-right text-slate-700 whitespace-nowrap">{fmt(it.stock_cost_value)} ₽</td>
-                            <td className="px-4 py-3">
-                              <div className="flex gap-1 justify-end">
-                                <Button size="sm" variant="outline" onClick={() => openMv(it, 'receipt')} className="border-emerald-200 text-emerald-600 rounded-lg h-8 px-2" data-testid={`wh-receipt-${it.id}`}><Plus className="w-4 h-4" /></Button>
-                                <Button size="sm" variant="outline" onClick={() => openMv(it, 'writeoff')} className="border-rose-200 text-rose-600 rounded-lg h-8 px-2" data-testid={`wh-writeoff-${it.id}`}><Minus className="w-4 h-4" /></Button>
-                                <Button size="sm" variant="outline" onClick={() => { setTransferModal({ product: it }); setTrFrom(it.warehouses?.[0]?.warehouse_id || ''); setTrTo(''); setTrQty(''); }} disabled={!(it.warehouses?.length > 0) || warehouses.length < 2} className="border-blue-200 text-blue-600 rounded-lg h-8 px-2" data-testid={`wh-transfer-${it.id}`} title="Переместить между складами"><ArrowRightLeft className="w-4 h-4" /></Button>
-                              </div>
-                            </td>
+
                           </tr>
                         ))}
                       </tbody>
@@ -495,15 +557,17 @@ export default function AdminWarehousePage({ embedded = false }) {
               </>
             )}
 
+            {tab === 'moves' && operationProducts}
+
             {tab === 'inventory' && <InventoryTab warehouses={warehouses} items={stockData.items || []} onDone={() => { fetchStock(); fetchMovements(); }} />}
 
             {/* MOVEMENTS TAB */}
-            {tab === 'movements' && (
+            {tab === 'history' && (
               <>
                 <div className="flex gap-2 mb-4 flex-wrap">
                   {MV_FILTERS.map(f => (
                     <button key={f.id} onClick={() => { setMvFilter(f.id); fetchMovements(f.id); }}
-                      className={`px-3 py-1.5 rounded-lg text-sm transition-all ${mvFilter === f.id ? 'bg-amber-500 text-white' : 'bg-white text-slate-600 hover:bg-slate-100'}`}
+                      className={`px-3 py-1.5 rounded-lg text-sm transition-all ${mvFilter === f.id ? 'bg-teal-500 text-white' : 'bg-white text-slate-600 hover:bg-slate-100'}`}
                       data-testid={`mv-filter-${f.id || 'all'}`}>{f.label}</button>
                   ))}
                 </div>
@@ -533,13 +597,13 @@ export default function AdminWarehousePage({ embedded = false }) {
             )}
 
             {/* WAREHOUSES TAB */}
-            {tab === 'warehouses' && (
+            {(tab === 'warehouses' || tab === 'map-settings') && (
               <>
-                <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
+                {tab === 'warehouses' && <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
                   <p className="text-sm text-slate-500">Склады с привязкой к региону. Регион определяет срок доставки для клиента. Товар попадает на склад при приёмке.</p>
-                  <Button onClick={() => setWhForm({ name: '', region: '', address: '', phone: '', hours: '', lat: null, lng: null, is_public: true })} className="bg-amber-500 hover:bg-amber-600 text-white rounded-xl" data-testid="new-warehouse-btn"><Plus className="w-4 h-4 mr-1.5" />Добавить склад</Button>
-                </div>
-                <RegionsPanel regions={regionsDir} reload={reloadRegions} />
+                  <Button onClick={() => setWhForm({ name: '', region: '', address: '', phone: '', hours: '', lat: null, lng: null, is_public: true })} className="bg-teal-500 hover:bg-teal-600 text-white rounded-xl" data-testid="new-warehouse-btn"><Plus className="w-4 h-4 mr-1.5" />Добавить склад</Button>
+                </div>}
+                {tab === 'warehouses' && <RegionsPanel regions={regionsDir} reload={reloadRegions} />}
                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {warehouses.length === 0 ? (
                     <div className="col-span-full bg-white rounded-2xl p-10 text-center text-slate-400 shadow-sm">Складов пока нет. Добавьте первый склад.</div>
@@ -547,22 +611,23 @@ export default function AdminWarehousePage({ embedded = false }) {
                     <div key={w.id} className="bg-white rounded-2xl p-4 shadow-sm" data-testid={`warehouse-card-${w.id}`}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0"><Warehouse className="w-5 h-5" /></div>
+                          <div className="w-10 h-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center flex-shrink-0"><Warehouse className="w-5 h-5" /></div>
                           <div className="min-w-0">
                             <p className="font-semibold text-slate-800 truncate">{w.name}</p>
                             <p className="text-xs text-teal-600 font-medium flex items-center gap-1"><MapPin className="w-3 h-3" />{w.region}</p>
                           </div>
                         </div>
                         <div className="flex gap-1 flex-shrink-0">
-                          <button onClick={() => setWhForm({ id: w.id, name: w.name, region: w.region, address: w.address || '', phone: w.phone || '', hours: w.hours || '', lat: w.lat ?? null, lng: w.lng ?? null, is_public: w.is_public !== false })} className="text-slate-400 hover:text-amber-600 p-1" data-testid={`wh-edit-${w.id}`}><Pencil className="w-4 h-4" /></button>
-                          <button onClick={() => deleteWarehouse(w.id)} className="text-slate-400 hover:text-rose-500 p-1" data-testid={`wh-delete-${w.id}`}><Trash2 className="w-4 h-4" /></button>
+                          <button onClick={() => setWhForm({ id: w.id, name: w.name, region: w.region, address: w.address || '', phone: w.phone || '', hours: w.hours || '', lat: w.lat ?? null, lng: w.lng ?? null, is_public: w.is_public !== false })} className="text-slate-400 hover:text-teal-600 p-1" aria-label={`Настроить склад ${w.name}`} data-testid={`wh-edit-${w.id}`}><Pencil className="w-4 h-4" /></button>
+                          {tab === 'warehouses' && <button onClick={() => deleteWarehouse(w.id)} className="text-slate-400 hover:text-rose-500 p-1" data-testid={`wh-delete-${w.id}`}><Trash2 className="w-4 h-4" /></button>}
                         </div>
                       </div>
+                      {tab === 'map-settings' && <p className="mt-2 text-sm font-semibold text-teal-700">{w.is_public === false ? 'Скрыт от клиентов' : 'Виден клиентам'}</p>}
                       {w.address && <p className="text-xs text-slate-400 mt-2">{w.address}</p>}
-                      <div className="flex gap-4 mt-3 pt-3 border-t border-slate-100 text-sm">
+                      {tab === 'map-settings' ? <div className="mt-2 text-xs text-slate-500">{w.hours} {w.phone}</div> : <div className="flex gap-4 mt-3 pt-3 border-t border-slate-100 text-sm">
                         <span className="text-slate-500">Единиц: <b className="text-slate-800">{fmt(w.total_units)}</b></span>
                         <span className="text-slate-500">Позиций: <b className="text-slate-800">{fmt(w.total_skus)}</b></span>
-                      </div>
+                      </div>}
                     </div>
                   ))}
                 </div>
@@ -644,6 +709,10 @@ export default function AdminWarehousePage({ embedded = false }) {
                   </div>
                 )}
 
+                <details className="mb-5 rounded-xl border bg-white p-4">
+                  <summary className="cursor-pointer font-medium">Приход и массовая приёмка по товарам</summary>
+                  <div className="mt-4">{operationProducts}</div>
+                </details>
                 {/* Receipts list */}
                 <div className="space-y-2">
                   {receipts.length === 0 ? (
@@ -666,13 +735,31 @@ export default function AdminWarehousePage({ embedded = false }) {
             )}
 
             {/* COGS / PROFIT TAB */}
-            {tab === 'cogs' && (
+            {tab === 'analytics' && (
               <>
+                <h3 className="text-lg font-semibold mb-3">Складские остатки</h3>
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 mb-6">
+                  <div className="bg-white rounded-2xl p-4 shadow-sm" data-testid="wh-stat-units"><div className="flex items-center gap-2 mb-1"><Package className="w-4 h-4 text-slate-400" /><p className="text-xs text-slate-500">Единиц на складе</p></div><p className="text-xl font-bold text-slate-800">{fmt(s.total_units)}</p></div>
+                  <div className="bg-white rounded-2xl p-4 shadow-sm" data-testid="wh-stat-reserved"><div className="flex items-center gap-2 mb-1"><ShoppingCart className="w-4 h-4 text-indigo-400" /><p className="text-xs text-slate-500" title="Товары неоплаченных заказов. Они уже сняты с остатка при оформлении заказа.">В неоплаченных заказах</p></div><p className="text-xl font-bold text-indigo-600">{fmt(s.total_reserved)}</p></div>
+                  <div className="bg-white rounded-2xl p-4 shadow-sm"><div className="flex items-center gap-2 mb-1"><Coins className="w-4 h-4 text-slate-400" /><p className="text-xs text-slate-500">Стоимость (закупка)</p></div><p className="text-xl font-bold text-slate-800">{fmt(s.total_cost_value)} ₽</p></div>
+                  <div className="bg-white rounded-2xl p-4 shadow-sm"><div className="flex items-center gap-2 mb-1"><TrendingUp className="w-4 h-4 text-slate-400" /><p className="text-xs text-slate-500">Потенциальная выручка</p></div><p className="text-xl font-bold text-slate-800">{fmt(s.total_revenue_value)} ₽</p></div>
+                  <div className="bg-gradient-to-br from-emerald-500 to-teal-600 text-white rounded-2xl p-4 shadow-sm" data-testid="wh-stat-profit"><div className="flex items-center gap-2 mb-1"><Wallet className="w-4 h-4 opacity-80" /><p className="text-xs opacity-80">Потенциальная прибыль</p></div><p className="text-xl font-bold">{fmt(s.potential_profit)} ₽</p></div>
+                  <div className="bg-white rounded-2xl p-4 shadow-sm"><div className="flex items-center gap-2 mb-1"><AlertTriangle className="w-4 h-4 text-rose-400" /><p className="text-xs text-slate-500">Пора заказать</p></div><p className="text-xl font-bold text-rose-600" data-testid="wh-stat-low">{fmt(s.low_stock_count)}</p></div>
+                </div>
+
+                <h3 className="text-lg font-semibold mb-3">Финансы и себестоимость продаж</h3>
                 <div className="flex items-end gap-3 mb-5 flex-wrap">
                   <div><label className="block text-xs text-slate-500 mb-1">С</label><Input type="date" value={cogsStart} onChange={(e) => setCogsStart(e.target.value)} className="rounded-xl" data-testid="cogs-start" /></div>
                   <div><label className="block text-xs text-slate-500 mb-1">По</label><Input type="date" value={cogsEnd} onChange={(e) => setCogsEnd(e.target.value)} className="rounded-xl" data-testid="cogs-end" /></div>
-                  <Button onClick={fetchCogs} className="bg-amber-500 hover:bg-amber-600 text-white rounded-xl" data-testid="cogs-apply">Применить</Button>
+                  <Button onClick={() => Promise.all([fetchCogs(), fetchFinance(cogsStart, cogsEnd)]).catch(() => toast.error('Ошибка загрузки отчёта'))} className="bg-teal-500 hover:bg-teal-600 text-white rounded-xl" data-testid="cogs-apply">Применить</Button>
                 </div>
+                {finance && (
+                  <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-6">
+                  <div className="bg-white rounded-2xl p-4 shadow-sm" data-testid="fin-income"><div className="flex items-center gap-2 mb-1"><TrendingUp className="w-4 h-4 text-emerald-500" /><p className="text-xs text-slate-500">Доходы</p></div><p className="text-2xl font-bold text-emerald-600">{fmt(finance.total_income)} ₽</p><p className="text-xs text-slate-400">автоматически {fmt(finance.auto_income)} · вручную {fmt(finance.manual_income)}</p></div>
+                  <div className="bg-white rounded-2xl p-4 shadow-sm" data-testid="fin-expense"><div className="flex items-center gap-2 mb-1"><TrendingDown className="w-4 h-4 text-rose-500" /><p className="text-xs text-slate-500">Расходы</p></div><p className="text-2xl font-bold text-rose-600">{fmt(finance.total_expense)} ₽</p><p className="text-xs text-slate-400">закупки {fmt(finance.auto_expense)} · вручную {fmt(finance.manual_expense)}</p></div>
+                  <div className={`rounded-2xl p-4 shadow-sm text-white ${finance.profit >= 0 ? 'bg-gradient-to-br from-emerald-500 to-teal-600' : 'bg-gradient-to-br from-rose-500 to-red-600'}`} data-testid="fin-profit"><div className="flex items-center gap-2 mb-1"><Wallet className="w-4 h-4 opacity-80" /><p className="text-xs opacity-80">Прибыль</p></div><p className="text-2xl font-bold">{fmt(finance.profit)} ₽</p><p className="text-xs opacity-80">{finance.paid_orders_count} оплач. заказов</p></div>
+                </div>
+                )}
                 {cogs && (
                   <>
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
@@ -750,7 +837,7 @@ export default function AdminWarehousePage({ embedded = false }) {
                     );
                   })}
                 </div>
-                <Button onClick={saveDelivery} disabled={submitting} className="mt-5 bg-amber-500 hover:bg-amber-600 text-white rounded-xl" data-testid="delivery-save-btn">{submitting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}Сохранить настройки</Button>
+                <Button onClick={saveDelivery} disabled={submitting} className="mt-5 bg-teal-500 hover:bg-teal-600 text-white rounded-xl" data-testid="delivery-save-btn">{submitting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}Сохранить настройки</Button>
               </>
             )}
 
@@ -760,14 +847,8 @@ export default function AdminWarehousePage({ embedded = false }) {
                 <div className="flex items-end gap-3 mb-5 flex-wrap">
                   <div><label className="block text-xs text-slate-500 mb-1">С</label><Input type="date" value={finStart} onChange={(e) => setFinStart(e.target.value)} className="rounded-xl" data-testid="fin-start" /></div>
                   <div><label className="block text-xs text-slate-500 mb-1">По</label><Input type="date" value={finEnd} onChange={(e) => setFinEnd(e.target.value)} className="rounded-xl" data-testid="fin-end" /></div>
-                  <Button onClick={fetchFinance} className="bg-amber-500 hover:bg-amber-600 text-white rounded-xl" data-testid="fin-apply">Применить</Button>
+                  <Button onClick={() => fetchFinance().catch(() => toast.error('Ошибка загрузки финансовых записей'))} className="bg-teal-500 hover:bg-teal-600 text-white rounded-xl" data-testid="fin-apply">Применить</Button>
                   <Button onClick={() => { setFinType('expense'); setFinModal(true); }} variant="outline" className="rounded-xl ml-auto" data-testid="fin-add-btn"><Plus className="w-4 h-4 mr-1" />Запись</Button>
-                </div>
-
-                <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-6">
-                  <div className="bg-white rounded-2xl p-4 shadow-sm" data-testid="fin-income"><div className="flex items-center gap-2 mb-1"><TrendingUp className="w-4 h-4 text-emerald-500" /><p className="text-xs text-slate-500">Доходы</p></div><p className="text-2xl font-bold text-emerald-600">{fmt(finance.total_income)} ₽</p><p className="text-xs text-slate-400">авто {fmt(finance.auto_income)} · ручн. {fmt(finance.manual_income)}</p></div>
-                  <div className="bg-white rounded-2xl p-4 shadow-sm" data-testid="fin-expense"><div className="flex items-center gap-2 mb-1"><TrendingDown className="w-4 h-4 text-rose-500" /><p className="text-xs text-slate-500">Расходы</p></div><p className="text-2xl font-bold text-rose-600">{fmt(finance.total_expense)} ₽</p><p className="text-xs text-slate-400">закупки {fmt(finance.auto_expense)} · ручн. {fmt(finance.manual_expense)}</p></div>
-                  <div className={`rounded-2xl p-4 shadow-sm text-white ${finance.profit >= 0 ? 'bg-gradient-to-br from-emerald-500 to-teal-600' : 'bg-gradient-to-br from-rose-500 to-red-600'}`} data-testid="fin-profit"><div className="flex items-center gap-2 mb-1"><Wallet className="w-4 h-4 opacity-80" /><p className="text-xs opacity-80">Прибыль</p></div><p className="text-2xl font-bold">{fmt(finance.profit)} ₽</p><p className="text-xs opacity-80">{finance.paid_orders_count} оплач. заказов</p></div>
                 </div>
 
                 <h2 className="text-sm font-bold text-slate-700 mb-3">Ручные записи</h2>
@@ -804,7 +885,7 @@ export default function AdminWarehousePage({ embedded = false }) {
           <div className="space-y-3 mt-2">
             <div>
               <label className="block text-xs font-medium text-slate-500 mb-1">Склад {mvModal?.type === 'writeoff' ? '(списание)' : '(приход)'}</label>
-              <select value={mvWarehouse} onChange={(e) => setMvWarehouse(e.target.value)} className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm focus:outline-none focus:border-amber-400" data-testid="mv-warehouse-select">
+              <select value={mvWarehouse} onChange={(e) => setMvWarehouse(e.target.value)} className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm focus:outline-none focus:border-teal-400" data-testid="mv-warehouse-select">
                 <option value="">— выберите склад —</option>
                 {warehouses.map(w => <option key={w.id} value={w.id}>{w.name} ({w.region})</option>)}
               </select>
@@ -863,7 +944,7 @@ export default function AdminWarehousePage({ embedded = false }) {
               <label className="block text-xs font-medium text-slate-500 mb-1">Комментарий</label>
               <Input value={finComment} onChange={(e) => setFinComment(e.target.value)} className="rounded-xl" data-testid="fin-comment-input" />
             </div>
-            <Button onClick={submitFin} disabled={submitting} className="w-full bg-amber-500 hover:bg-amber-600 text-white rounded-xl" data-testid="fin-submit-btn">
+            <Button onClick={submitFin} disabled={submitting} className="w-full bg-teal-500 hover:bg-teal-600 text-white rounded-xl" data-testid="fin-submit-btn">
               {submitting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}Сохранить
             </Button>
             <Button variant="outline" onClick={() => setFinModal(false)} className="w-full rounded-xl" data-testid="fin-cancel-btn">Отмена</Button>
@@ -880,7 +961,7 @@ export default function AdminWarehousePage({ embedded = false }) {
             <div><label className="block text-xs font-medium text-slate-500 mb-1">Название *</label><Input value={whForm?.name || ''} onChange={(e) => setWhForm({ ...whForm, name: e.target.value })} placeholder="Основной склад" className="rounded-xl" data-testid="wh-name-input" /></div>
             <div>
               <label className="block text-xs font-medium text-slate-500 mb-1">Регион *</label>
-              <select value={whForm?.region || ''} onChange={(e) => setWhForm({ ...whForm, region: e.target.value })} className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm focus:outline-none focus:border-amber-400" data-testid="wh-region-select">
+              <select value={whForm?.region || ''} onChange={(e) => setWhForm({ ...whForm, region: e.target.value })} className="w-full h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm focus:outline-none focus:border-teal-400" data-testid="wh-region-select">
                 <option value="">— выберите регион —</option>
                 {regionsDir.map(r => <option key={r.id} value={r.name}>{r.name}</option>)}
               </select>
@@ -894,18 +975,22 @@ export default function AdminWarehousePage({ embedded = false }) {
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-xs font-medium text-slate-500">Точка на карте — нажмите на карту</label>
-                {typeof whForm?.lat === 'number' && (
+                {(whForm?.lat != null || whForm?.lng != null) && (
                   <button type="button" onClick={() => setWhForm({ ...whForm, lat: null, lng: null })} className="text-[11px] text-rose-500 hover:underline" data-testid="wh-clear-point">Убрать точку</button>
                 )}
               </div>
-              {whForm && <LocationPicker lat={whForm.lat} lng={whForm.lng} onChange={(lat, lng) => setWhForm(prev => ({ ...prev, lat, lng }))} />}
-              <p className="text-[11px] text-slate-400 mt-1" data-testid="wh-coords">{typeof whForm?.lat === 'number' ? `Координаты: ${whForm.lat}, ${whForm.lng}` : 'Точка не выбрана — склад будет в списке без метки на карте'}</p>
+              <div className="grid grid-cols-2 gap-2 mb-3">
+                <label className="text-xs text-slate-600">Широта<Input type="number" step="any" min="-90" max="90" value={whForm?.lat ?? ''} onChange={e => setWhForm({ ...whForm, lat: e.target.value })} /></label>
+                <label className="text-xs text-slate-600">Долгота<Input type="number" step="any" min="-180" max="180" value={whForm?.lng ?? ''} onChange={e => setWhForm({ ...whForm, lng: e.target.value })} /></label>
+              </div>
+              {whForm && <LocationPicker lat={coordinate(whForm.lat, 90)} lng={coordinate(whForm.lng, 180)} onChange={(lat, lng) => setWhForm(prev => ({ ...prev, lat, lng }))} />}
+              <p className="text-[11px] text-slate-400 mt-1" data-testid="wh-coords">{coordinate(whForm?.lat, 90) !== null && coordinate(whForm?.lng, 180) !== null ? `Координаты: ${whForm.lat}, ${whForm.lng}` : 'Точка не выбрана — склад будет в списке без метки на карте'}</p>
             </div>
             <label className="flex items-center gap-2 cursor-pointer text-sm text-slate-700">
-              <input type="checkbox" checked={whForm?.is_public !== false} onChange={(e) => setWhForm({ ...whForm, is_public: e.target.checked })} className="w-4 h-4 accent-amber-500" data-testid="wh-public-toggle" />
+              <input type="checkbox" checked={whForm?.is_public !== false} onChange={(e) => setWhForm({ ...whForm, is_public: e.target.checked })} className="w-4 h-4 accent-teal-500" data-testid="wh-public-toggle" />
               Показывать клиентам на карте складов
             </label>
-            <Button onClick={saveWarehouse} disabled={submitting} className="w-full bg-amber-500 hover:bg-amber-600 text-white rounded-xl" data-testid="wh-save-btn">{submitting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}Сохранить</Button>
+            <Button onClick={saveWarehouse} disabled={submitting} className="w-full bg-teal-500 hover:bg-teal-600 text-white rounded-xl" data-testid="wh-save-btn">{submitting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}Сохранить</Button>
           </div>
         </DialogContent>
       </Dialog>

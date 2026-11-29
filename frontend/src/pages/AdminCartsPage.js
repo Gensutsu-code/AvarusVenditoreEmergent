@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ShoppingCart, ChevronDown, ChevronUp, Trash2, Plus, Minus, Search, Package, User, X, Edit3, Check } from 'lucide-react';
 import { toast } from 'sonner';
 import axios from 'axios';
+import { useFeatures } from '../context/FeaturesContext';
 import { useLive } from '../lib/live';
 
 const API = process.env.REACT_APP_BACKEND_URL + '/api';
@@ -14,6 +15,8 @@ const API = process.env.REACT_APP_BACKEND_URL + '/api';
 export default function AdminCartsPage() {
   const { user, loading: authLoading } = useAuth();
   const navigate = useNavigate();
+  const { settings, loaded: featuresLoaded } = useFeatures();
+  const canEdit = featuresLoaded && settings.admin_carts?.editing_enabled !== false;
   const [carts, setCarts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [expandedCart, setExpandedCart] = useState(null);
@@ -52,6 +55,7 @@ export default function AdminCartsPage() {
   };
 
   const handleRemoveItem = async (userId, productId, productName) => {
+    if (!canEdit) return;
     try {
       await axios.delete(`${API}/admin/carts/${userId}/item/${productId}`);
       toast.success(`${productName} удалён из корзины`);
@@ -62,6 +66,7 @@ export default function AdminCartsPage() {
   };
 
   const handleUpdateQuantity = async (userId, productId, newQty) => {
+    if (!canEdit) return;
     if (newQty < 1) return;
     try {
       await axios.put(`${API}/admin/carts/${userId}/item/${productId}`, { quantity: newQty });
@@ -81,6 +86,7 @@ export default function AdminCartsPage() {
   };
 
   const handleSetPrice = async (userId, productId) => {
+    if (!canEdit) return;
     const price = parseFloat(editPriceValue);
     if (isNaN(price) || price < 0) {
       toast.error('Некорректная цена');
@@ -98,6 +104,7 @@ export default function AdminCartsPage() {
   };
 
   const handleClearCart = async (userId, userName) => {
+    if (!canEdit) return;
     if (!window.confirm(`Очистить корзину пользователя ${userName}?`)) return;
     try {
       await axios.delete(`${API}/admin/carts/${userId}`);
@@ -131,6 +138,7 @@ export default function AdminCartsPage() {
   }, [productSearch, searchProducts]);
 
   const handleAddProduct = async (userId, product) => {
+    if (!canEdit) return;
     try {
       await axios.post(`${API}/admin/carts/${userId}/add`, { product_id: product.id, quantity: 1 });
       toast.success(`${product.name} добавлен в корзину`);
@@ -163,17 +171,17 @@ export default function AdminCartsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50" data-testid="admin-carts-page">
+    <div data-testid="admin-carts-page">
       {/* Header */}
-      <div className="sticky top-0 z-30 bg-white/80 backdrop-blur-lg border-b border-slate-200">
-        <div className="max-w-6xl mx-auto px-4 py-4">
-          <div className="flex items-center justify-between gap-4">
+      <div className="border-b border-slate-200">
+        <div className="py-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <ShoppingCart className="w-5 h-5 text-slate-700" />
-              <h1 className="text-lg font-bold text-slate-800">Корзины клиентов</h1>
+              <h2 className="text-lg font-bold text-slate-800">Корзины клиентов</h2>
               <span className="text-sm text-slate-400">{carts.length} шт.</span>
             </div>
-            <div className="relative w-72">
+            <div className="relative w-full sm:w-72">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <Input
                 value={searchQuery}
@@ -188,7 +196,7 @@ export default function AdminCartsPage() {
       </div>
 
       {/* Content */}
-      <div className="max-w-6xl mx-auto px-4 py-6 space-y-3">
+      <div className="py-6 space-y-3">
         {filteredCarts.length === 0 ? (
           <div className="text-center py-20 text-slate-400">
             <ShoppingCart className="w-12 h-12 mx-auto mb-3 opacity-30" />
@@ -269,7 +277,7 @@ export default function AdminCartsPage() {
 
                           {/* Price */}
                           <div className="flex items-center gap-1.5 min-w-[120px] justify-end">
-                            {editingPrice?.userId === cart.user_id && editingPrice?.productId === item.product_id ? (
+                            {canEdit && editingPrice?.userId === cart.user_id && editingPrice?.productId === item.product_id ? (
                               <div className="flex items-center gap-1">
                                 <Input
                                   type="number"
@@ -309,6 +317,7 @@ export default function AdminCartsPage() {
                                 }}
                                 className="flex items-center gap-1 group/price cursor-pointer"
                                 title="Изменить цену"
+                                disabled={!canEdit}
                                 data-testid={`edit-price-${cart.user_id}-${item.product_id}`}
                               >
                                 <span className="text-sm font-semibold text-slate-800">
@@ -336,7 +345,7 @@ export default function AdminCartsPage() {
                               size="sm"
                               className="h-8 w-8 p-0 rounded-lg"
                               onClick={() => handleUpdateQuantity(cart.user_id, item.product_id, item.quantity - 1)}
-                              disabled={item.quantity <= 1}
+                              disabled={!canEdit || item.quantity <= 1}
                               data-testid={`qty-minus-${item.product_id}`}
                             >
                               <Minus className="w-3 h-3" />
@@ -347,6 +356,7 @@ export default function AdminCartsPage() {
                               size="sm"
                               className="h-8 w-8 p-0 rounded-lg"
                               onClick={() => handleUpdateQuantity(cart.user_id, item.product_id, item.quantity + 1)}
+                              disabled={!canEdit}
                               data-testid={`qty-plus-${item.product_id}`}
                             >
                               <Plus className="w-3 h-3" />
@@ -366,6 +376,7 @@ export default function AdminCartsPage() {
                             size="sm"
                             className="h-8 w-8 p-0 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity"
                             onClick={() => handleRemoveItem(cart.user_id, item.product_id, item.name)}
+                            disabled={!canEdit}
                             data-testid={`remove-item-${cart.user_id}-${item.product_id}`}
                           >
                             <Trash2 className="w-4 h-4" />
@@ -385,6 +396,7 @@ export default function AdminCartsPage() {
                               setProductSearch('');
                               setProductResults([]);
                             }}
+                            disabled={!canEdit}
                             data-testid={`add-product-btn-${cart.user_id}`}
                           >
                             <Plus className="w-4 h-4 mr-1" /> Добавить товар
@@ -394,6 +406,7 @@ export default function AdminCartsPage() {
                             size="sm"
                             className="rounded-xl text-sm text-red-500 border-red-200 hover:bg-red-50"
                             onClick={() => handleClearCart(cart.user_id, cart.user_name)}
+                            disabled={!canEdit}
                             data-testid={`clear-cart-btn-${cart.user_id}`}
                           >
                             <Trash2 className="w-4 h-4 mr-1" /> Очистить корзину
@@ -417,7 +430,7 @@ export default function AdminCartsPage() {
 
       {/* Add Product Modal */}
       <AnimatePresence>
-        {addProductModal && (
+        {canEdit && addProductModal && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}

@@ -34,8 +34,10 @@ def _now():
 @router.post("/cart-discount-requests")
 async def create_cart_discount_request(data: CartDiscountCreate, user=Depends(get_current_user)):
     """Client requests a discount on the whole cart."""
-    if data.requested_percent <= 0 or data.requested_percent > 90:
-        raise HTTPException(status_code=400, detail="Процент скидки должен быть от 1 до 90")
+    from routes.features import fsettings
+    maximum = fsettings("cart_discounts")["max_requested_percent"]
+    if not 0 < data.requested_percent <= maximum:
+        raise HTTPException(status_code=400, detail=f"Укажите скидку больше 0 и до {maximum}%")
 
     existing = await db.cart_discount_requests.find_one({
         "user_id": user["id"],

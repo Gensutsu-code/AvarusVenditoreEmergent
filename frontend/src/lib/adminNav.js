@@ -1,83 +1,63 @@
-import {
-  ClipboardList, MessageCircle, ShoppingCart, RefreshCw, CreditCard, Wallet, Package, Warehouse, Upload, Users, UserCog, Gift,
-  Tag, Megaphone, Newspaper, Mail, Image, LayoutDashboard, ToggleRight, Settings, ScrollText, User, Truck, Bell, Power, FileText,
-} from 'lucide-react';
+import { ClipboardList, Warehouse, Users, MessagesSquare, LayoutGrid, SlidersHorizontal } from 'lucide-react';
 
-// counts: keys of GET /api/admin/attention summed into the badge; feature: hidden while that site function is off
-export const ADMIN_PINNED = [
-  { label: 'Заказы', to: '/admin/orders', icon: ClipboardList, counts: ['orders'], testid: 'admin-orders-link' },
-  { label: 'Чаты', to: '/admin/chats', icon: MessageCircle, counts: ['chats', 'price_requests', 'product_requests'], feature: 'chat', testid: 'admin-chats-link', keywords: 'сообщения запросы скидки товара' },
-];
+function panel(path, label, icon, tabs) {
+  const items = tabs.map(([id, name, feature]) => ({ id, label: name, feature, to: path + '?sub=' + id }));
+  return { id: path, to: path, label, icon, items };
+}
 
 export const ADMIN_GROUPS = [
-  { id: 'sales', label: 'Продажи', items: [
-    { label: 'Корзины клиентов', to: '/admin/carts', icon: ShoppingCart, feature: 'admin_carts' },
-    { label: 'Возвраты', to: '/admin/returns', icon: RefreshCw, counts: ['returns'], feature: 'returns', keywords: 'гарантия' },
-    { label: 'Отсрочка', to: '/admin/credit', icon: CreditCard, counts: ['credit_requests'], feature: 'credit', keywords: 'кредит лимит долг' },
-    { label: 'Платежи', to: '/admin?tab=payments', icon: Wallet, keywords: 'оплата предоплата крипто способы' },
-  ] },
-  { id: 'catalog', label: 'Каталог', items: [
-    { label: 'Товары и категории', to: '/admin?tab=products', icon: Package, keywords: 'каталог цены' },
-    { label: 'Склад', to: '/admin?tab=warehouse', icon: Warehouse, counts: ['low_stock'], keywords: 'остатки приход регионы инвентаризация сверка минимальный остаток' },
-    { label: 'Импорт товаров', to: '/admin?tab=settings&sub=import', icon: Upload, keywords: 'csv загрузка прайс' },
-  ] },
-  { id: 'clients', label: 'Клиенты', items: [
-    { label: 'Клиенты (CRM)', to: '/admin?tab=crm', icon: Users, keywords: 'пользователи статусы' },
-    { label: 'Сотрудники', to: '/admin/staff', icon: UserCog, counts: ['conditions_requests'], feature: 'managers', keywords: 'менеджеры комиссия выплаты' },
-    { label: 'Бонусы', to: '/admin?tab=bonus', icon: Gift, counts: ['cashback_withdrawals', 'prize_redemptions'], feature: 'rewards', keywords: 'баллы кэшбэк ozon сертификаты призы' },
-  ] },
-  { id: 'marketing', label: 'Маркетинг', items: [
-    { label: 'Скидки и акции', to: '/admin?tab=promotions', icon: Tag, counts: ['cart_discounts'], keywords: 'промокоды баннер' },
-    { label: 'Новости', to: '/admin?tab=marketing&sub=news', icon: Newspaper, feature: 'news' },
-    { label: 'Рассылки', to: '/admin?tab=marketing&sub=newsletters', icon: Mail, keywords: 'email письма' },
-    { label: 'Акции и баннер', to: '/admin?tab=marketing&sub=promo', icon: Megaphone },
-    { label: 'Партнёры', to: '/admin?tab=settings&sub=partners', icon: Image, keywords: 'логотипы' },
-  ] },
-  { id: 'system', label: 'Система', items: [
-    { label: 'Обзор', to: '/admin?tab=overview', icon: LayoutDashboard, keywords: 'статистика аналитика требует внимания' },
-    { label: 'Функционал сайта', to: '/admin/features', icon: ToggleRight, testid: 'admin-features-link', keywords: 'включить отключить функции' },
-    { label: 'Настройки', to: '/admin?tab=settings', icon: Settings },
-    { label: 'Логи', to: '/admin?tab=logs', icon: ScrollText, keywords: 'журнал действий' },
-    { label: 'Профиль', to: '/admin/profile', icon: User, testid: 'admin-profile-link' },
-  ] },
+  panel('/admin/orders', 'Заказы', ClipboardList, [
+    ['orders', 'Заказы'], ['payments', 'Оплата заказов'], ['shipments', 'Отгрузки'],
+    ['returns', 'Возвраты и гарантия', 'returns'], ['documents', 'Документы'],
+  ]),
+  panel('/admin/warehouse', 'Склад', Warehouse, [
+    ['stock', 'Остатки'], ['receipts', 'Приёмки'], ['moves', 'Перемещения и списания'],
+    ['inventory', 'Инвентаризация'], ['history', 'История движений'], ['warehouses', 'Склады и регионы'],
+  ]),
+  panel('/admin/crm', 'CRM', Users, [
+    ['clients', 'Клиенты'], ['conditions', 'Настройки клиентов'], ['carts', 'Корзины клиентов', 'admin_carts'],
+    ['credit', 'Отсрочка и долги', 'credit'], ['balance', 'Баланс и пополнения'], ['rewards', 'Вознаграждения клиентов', 'rewards'],
+  ]),
+  panel('/admin/communications', 'Уведомления и связь', MessagesSquare, [
+    ['notifications', 'Уведомления'], ['chats', 'Чаты', 'chat'], ['discounts', 'Запросы цены и скидки'],
+    ['requests', 'Товары под заказ', 'product_requests'], ['mail', 'Рассылки'], ['channels', 'Каналы и автоуведомления'],
+  ]),
+  panel('/admin', 'Панель управления', LayoutGrid, [
+    ['overview', 'Обзор'], ['analytics', 'Аналитика'], ['catalog', 'Каталог и цены'],
+    ['terms', 'Оплата и условия'], ['content', 'Контент'], ['administration', 'Администрирование'],
+  ]),
 ];
-
-// extra destinations reachable only through the search
-export const ADMIN_SEARCH_EXTRA = [
-  { label: 'Настройки · Доставка', to: '/admin?tab=settings&sub=delivery', icon: Truck },
-  { label: 'Настройки · Telegram', to: '/admin?tab=settings&sub=telegram', icon: Settings },
-  { label: 'Настройки · Уведомления', to: '/admin?tab=settings&sub=notifications', icon: Bell },
-  { label: 'Настройки · Техработы', to: '/admin?tab=settings&sub=maintenance', icon: Power },
-  { label: 'Настройки · Футер', to: '/admin?tab=settings&sub=footer', icon: Settings },
-  { label: 'Настройки · Правила', to: '/admin?tab=settings&sub=terms', icon: FileText },
-  { label: 'Настройки · Реквизиты счёта', to: '/admin?tab=settings&sub=invoice', icon: FileText },
-  { label: 'Настройки · Условия по статусам', to: '/admin?tab=settings&sub=conditions', icon: FileText, keywords: 'розница опт' },
-  { label: 'Настройки · Подбор запчастей', to: '/admin?tab=settings&sub=parts_finder', icon: Settings },
-  { label: 'Уведомления администратора', to: '/admin/notifications', icon: Bell },
-];
-
-export const ATTENTION_ITEMS = [
-  { key: 'orders', label: 'Новые заказы', to: '/admin/orders' },
-  { key: 'chats', label: 'Чаты без ответа', to: '/admin/chats' },
-  { key: 'returns', label: 'Заявки на возврат', to: '/admin/returns' },
-  { key: 'price_requests', label: 'Запросы индивидуальной цены', to: '/admin/chats' },
-  { key: 'product_requests', label: 'Запросы товара', to: '/admin/chats' },
-  { key: 'cart_discounts', label: 'Запросы скидки на корзину', to: '/admin?tab=promotions' },
-  { key: 'credit_requests', label: 'Заявки на отсрочку', to: '/admin/credit' },
-  { key: 'conditions_requests', label: 'Заявки на смену условий', to: '/admin/staff' },
-  { key: 'cashback_withdrawals', label: 'Вывод кэшбэка', to: '/admin?tab=bonus' },
-  { key: 'prize_redemptions', label: 'Заявки на призы', to: '/admin?tab=bonus' },
-  { key: 'low_stock', label: 'Товары заканчиваются', to: '/admin?tab=warehouse' },
-];
-
-export const sumCounts = (counts, keys = []) => keys.reduce((s, k) => s + (counts?.[k] || 0), 0);
-
-export const isNavActive = (location, to) => {
-  const [path, query] = to.split('?');
-  if (location.pathname !== path) return false;
-  if (!query) return path !== '/admin' || !new URLSearchParams(location.search).get('tab');
-  const want = new URLSearchParams(query);
-  const have = new URLSearchParams(location.search);
-  if ((have.get('tab') || 'overview') !== want.get('tab')) return false;
-  return !want.get('sub') || have.get('sub') === want.get('sub');
+export const ADMIN_PINNED = ADMIN_GROUPS;
+export const ADMIN_CONTROL_VIEWS = {
+  analytics: [['sales', 'Продажи и товары'], ['clients', 'Клиенты'], ['warehouse', 'Склад и финансы'], ['staff', 'Менеджеры', 'managers'], ['unmet', 'Что искали и не нашли']],
+  catalog: [['products', 'Товары и категории'], ['bulk', 'Массовое редактирование'], ['import', 'Импорт прайса'], ['discounts', 'Скидки и промокоды'], ['finder', 'Подбор запчастей']],
+  terms: [['payments', 'Способы оплаты и реквизиты'], ['finance', 'Финансовые операции'], ['delivery', 'Доставка'], ['returns', 'Правила возврата', 'returns'], ['loyalty', 'Программы лояльности', 'rewards']],
+  content: [['news', 'Новости', 'news'], ['promo', 'Объявление над шапкой'], ['partners', 'Партнёры'], ['footer', 'Подвал сайта'], ['terms', 'Правила сайта']],
+  administration: [['staff', 'Менеджеры и сотрудники', 'managers'], ['maintenance', 'Технические работы'], ['logs', 'Журнал действий']],
 };
+
+export const ADMIN_SEARCH_EXTRA = [
+  { label: 'Функционал сайта', to: '/admin/features', icon: SlidersHorizontal },
+  { label: 'Настройки клиентов', to: '/admin/crm?sub=conditions', keywords: 'розница опт доставка отсрочка условия' },
+  { label: 'Настройки менеджеров', feature: 'managers', to: '/admin?sub=administration&view=staff', keywords: 'комиссия персонал сотрудники' },
+  { label: 'Партнёрский клуб', to: '/admin?sub=terms&view=loyalty&detail=club', keywords: 'закрытый партнёр наценка прибыль кэшбэк баланс вывод доступ условия' },
+  { label: 'Промокоды', feature: 'promo_codes', to: '/admin?sub=terms&view=loyalty&detail=promo', keywords: 'скидка купон лояльность' },
+  { label: 'Кошельки для пополнения баланса', to: '/admin?sub=terms&view=payments&detail=wallets', keywords: 'ETH BSC Base TRC20' },
+  { label: 'Профиль администратора', to: '/admin?sub=profile' },
+  ...Object.entries(ADMIN_CONTROL_VIEWS).flatMap(([sub, views]) => views.map(([view, label, feature]) => ({
+    label, feature, to: '/admin?sub=' + sub + '&view=' + view, keywords: view === 'import' ? 'CSV импорт товаров' : '',
+  }))),
+];
+export const ATTENTION_ITEMS = [
+  ['orders','Новые заказы','/admin/orders?sub=orders&status=pending'],
+  ['chats','Чаты без ответа','/admin/communications?sub=chats'],
+  ['returns','Заявки на возврат','/admin/orders?sub=returns'],
+  ['price_requests','Запросы индивидуальной цены','/admin/communications?sub=discounts'],
+  ['product_requests','Запросы товара','/admin/communications?sub=requests'],
+  ['cart_discounts','Запросы скидки на корзину','/admin/communications?sub=discounts&kind=cart'],
+  ['credit_requests','Заявки на отсрочку','/admin/crm?sub=credit'],
+  ['conditions_requests','Заявки на смену условий','/admin/crm?sub=conditions'],
+  ['cashback_withdrawals','Вывод кэшбэка','/admin/crm?sub=rewards'],
+  ['prize_redemptions','Заявки на призы','/admin/crm?sub=rewards'],
+  ['low_stock','Товары заканчиваются','/admin/warehouse?sub=stock&low=1'],
+].map(([key,label,to]) => ({ key,label,to }));

@@ -391,7 +391,7 @@ function FeaturedCard({ p, clickable }) {
             </span>
           )}
           <span className="font-bold text-rose-600 text-sm">
-            {Math.round(newPrice).toLocaleString('ru-RU')}{' '}
+            {newPrice.toLocaleString('ru-RU')}{' '}
             <span className="text-[10px] text-slate-400 font-normal">₽</span>
           </span>
         </div>

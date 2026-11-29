@@ -441,6 +441,9 @@ async def settle_order_refund(order: dict, target: float, description: str) -> f
 
 async def refund_cancelled_order(order: dict, notify: bool = True) -> float:
     """Any cancellation returns the received money to the client's balance (shipped goods stay paid)."""
+    from partner_service import settle_order
+    from purchase_transaction import current_session
+    await settle_order(order["id"],"cancel","cancel",session=current_session())
     shipped = order.get("status") == "partially_fulfilled" and any(int(i.get("quantity_fulfilled") or 0) > 0 for i in order.get("items", []))
     target = unshipped_refund_target(order, order.get("items", [])) if shipped else order_paid_amount(order)
     refunded = await settle_order_refund(order, target, f"Возврат за отменённый заказ #{order['id'][:8]}")

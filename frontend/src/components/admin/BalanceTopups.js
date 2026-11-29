@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'sonner';
 import { Button } from '../ui/button';
@@ -50,6 +50,7 @@ const TopupRow = ({ t, isDark, onDone }) => {
 export const BalanceTopups = ({ isDark = false }) => {
   const [items, setItems] = useState([]);
   const load = useCallback(() => axios.get(`${API}/admin/balance-topups`).then((r) => setItems(r.data)).catch(() => {}), []);
+  useEffect(() => { load(); }, [load]);
   useLive(load, 15000);
   return (
     <div className="space-y-3" data-testid="balance-topups">

@@ -10,6 +10,7 @@ import { sendNotification, requestNotificationPermission } from '../utils/notifi
 import CryptoPaymentModal from '../components/CryptoPaymentModal';
 import ReturnModal from '../components/ReturnModal';
 import CardPaymentBlock from '../components/CardPaymentBlock';
+import { downloadShopInvoice } from '../lib/shopInvoice';
 import { ProductRequestOffer } from '../components/ProductRequestOffer';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -624,6 +625,7 @@ export default function OrdersPage() {
                           className="border-t border-slate-200/50"
                         >
                           <div className="p-4">
+                            <Button type="button" size="sm" variant="outline" className="mb-3" onClick={() => downloadShopInvoice(order.id).catch(error => toast.error(error.response?.data?.detail || 'Не удалось скачать накладную'))} data-testid={'order-invoice-' + order.id}>Скачать накладную</Button>
                             {/* Order comment */}
                             {order.comment && (
                               <div className="mb-3 px-3 py-2 bg-amber-50 border border-amber-200 rounded-xl">
@@ -637,7 +639,7 @@ export default function OrdersPage() {
                                 const prevItem = order.awaiting_confirmation && order.previous_items ? order.previous_items[idx] : null;
                                 const priceChanged = prevItem && prevItem.price !== item.price;
                                 const qtyChanged = prevItem && prevItem.quantity !== item.quantity;
-                                const itemTotal = item.price * item.quantity;
+                                const itemTotal = item.total ?? item.price * item.quantity;
                                 const prevTotal = prevItem ? prevItem.price * prevItem.quantity : null;
                                 
                                 return (
@@ -763,7 +765,6 @@ export default function OrdersPage() {
                                 points: order.reward_points > 0 && `+${formatPrice(order.reward_points)} бонусных баллов`,
                                 legacy_ozon: order.ozon_certificate_bonus > 0 && `+${formatPrice(order.ozon_certificate_bonus)} ₽ к Ozon-сертификату`,
                                 ozon: (done || order.reward_expected > 0) && `Сертификат Ozon ${formatPrice(done ? order.reward_accrued : order.reward_expected)} ₽${done ? '' : ' после выполнения'}`,
-                                cashback: (done || order.reward_expected > 0) && `Кэшбэк +${formatPrice(done ? order.reward_accrued : order.reward_expected)} ₽${done ? '' : ' после выполнения'}`,
                               }[sys];
                               if (!label) return null;
                               return (
@@ -772,9 +773,6 @@ export default function OrdersPage() {
                                     <Gift className="w-3.5 h-3.5" />
                                     {label}
                                   </span>
-                                  {order.cashback_used > 0 && (
-                                    <span className="text-xs text-slate-500" data-testid={`order-cashback-used-${order.id}`}>Оплачено кэшбэком: {formatPrice(order.cashback_used)} ₽</span>
-                                  )}
                                 </div>
                               );
                             })()}

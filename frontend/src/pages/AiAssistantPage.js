@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import { extendedFeatureDefaults } from '../lib/extendedFeatureDefaults';
 import { motion } from 'framer-motion';
 import { Sparkles, Send, Loader2, Package, RotateCcw, Bot, User as UserIcon, ShoppingCart, Check, Headset } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '../components/ui/button';
 import { Textarea } from '../components/ui/textarea';
 import { useAuth } from '../context/AuthContext';
+import { useFeatures } from '../context/FeaturesContext';
 import { useCart } from '../context/CartContext';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -14,13 +16,7 @@ const SESSION_KEY = 'ai_assistant_session';
 const fmtPrice = (v) => new Intl.NumberFormat('ru-RU').format(Math.round(v || 0));
 const newSessionId = () => `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
-const EXAMPLES = [
-  'Нужен топливный фильтр на DAF XF 105',
-  'Что есть из датчиков давления BOSCH?',
-  'Подберите масляный фильтр, машина MAN TGA',
-];
-
-const ProductChips = ({ products, onAdd, added }) => (
+const ProductChips = ({ products, onAdd, added, allowAdding }) => (
   <div className="mt-3 grid sm:grid-cols-2 gap-2">
     {products.map((p) => (
       <div key={p.id} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-2 hover:border-teal-400 transition-colors" data-testid={`ai-product-${p.id}`}>
@@ -33,7 +29,7 @@ const ProductChips = ({ products, onAdd, added }) => (
             <p className="text-[11px] text-slate-500"><span className="font-mono">{p.article}</span> · <b className="text-teal-600">{fmtPrice(p.price)} ₽</b> · {p.in_stock ? 'в наличии' : 'под заказ'}</p>
           </div>
         </Link>
-        <button
+        {allowAdding && <button
           onClick={() => onAdd(p)}
           disabled={!p.in_stock}
           title={p.in_stock ? 'В корзину' : 'Нет в наличии'}
@@ -41,7 +37,7 @@ const ProductChips = ({ products, onAdd, added }) => (
           data-testid={`ai-add-to-cart-${p.id}`}
         >
           {added.includes(p.id) ? <><Check className="w-3.5 h-3.5" />В корзине</> : <><ShoppingCart className="w-3.5 h-3.5" />В корзину</>}
-        </button>
+        </button>}
       </div>
     ))}
   </div>
@@ -49,6 +45,9 @@ const ProductChips = ({ products, onAdd, added }) => (
 
 export default function AiAssistantPage() {
   const { user } = useAuth();
+  const { settings } = useFeatures();
+  const preferences = { ...extendedFeatureDefaults.ai_assistant, ...settings.ai_assistant };
+  const examples = [...new Set(preferences.example_queries.split('\n').map(line => line.trim()).filter(Boolean))];
   const { addToCart } = useCart();
   const navigate = useNavigate();
   const [added, setAdded] = useState([]);
@@ -58,6 +57,7 @@ export default function AiAssistantPage() {
   const [suggestHandoff, setSuggestHandoff] = useState(false);
 
   const addProduct = async (p) => {
+    if (!preferences.show_add_to_cart) return;
     if (!user) { toast.info('Войдите в аккаунт, чтобы добавить товар в корзину'); navigate('/login'); return; }
     if (added.includes(p.id)) { navigate('/cart'); return; }
     if (await addToCart(p.id, 1)) { setAdded((prev) => [...prev, p.id]); toast.success('Товар добавлен в корзину'); }
@@ -65,6 +65,7 @@ export default function AiAssistantPage() {
   };
 
   const handoff = async () => {
+    if (!preferences.show_handoff) return;
     if (!user) { toast.info('Войдите в аккаунт, чтобы написать менеджеру'); navigate('/login'); return; }
     setHanding(true);
     try {
@@ -173,11 +174,11 @@ export default function AiAssistantPage() {
         {(
           <div className="glass-card p-4 md:p-6">
             <div className="space-y-4 min-h-[320px] max-h-[58vh] overflow-y-auto pr-1" data-testid="ai-messages">
-              {messages.length === 0 && (
+              {messages.length === 0 && examples.length > 0 && (
                 <div className="py-8" data-testid="ai-empty-state">
                   <p className="text-sm text-slate-500 mb-3">Например:</p>
                   <div className="flex flex-wrap gap-2">
-                    {EXAMPLES.map((ex) => (
+                    {examples.map((ex) => (
                       <button key={ex} onClick={() => send(ex)} className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-700 hover:border-teal-400 hover:text-teal-700 transition-colors" data-testid="ai-example-btn">{ex}</button>
                     ))}
                   </div>
@@ -190,7 +191,7 @@ export default function AiAssistantPage() {
                   </div>
                   <div className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm ${m.role === 'user' ? 'bg-teal-500 text-white' : 'bg-slate-50 border border-slate-200 text-slate-800'}`}>
                     {m.pending && !m.text ? <Loader2 className="w-4 h-4 animate-spin text-teal-500" /> : <p className="whitespace-pre-wrap leading-relaxed">{m.text}</p>}
-                    {m.role === 'assistant' && m.products?.length > 0 && <ProductChips products={m.products} onAdd={addProduct} added={added} />}
+                    {m.role === 'assistant' && m.products?.length > 0 && <ProductChips products={m.products} onAdd={addProduct} added={added} allowAdding={preferences.show_add_to_cart} />}
                   </div>
                 </motion.div>
               ))}
@@ -211,7 +212,7 @@ export default function AiAssistantPage() {
                 {busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
               </Button>
             </form>
-            {messages.some((m) => m.role === 'assistant' && m.text && !m.pending) && (
+            {preferences.show_handoff && messages.some((m) => m.role === 'assistant' && m.text && !m.pending) && (
               <div className={`mt-3 flex flex-wrap items-center gap-2 text-sm rounded-xl ${suggestHandoff && !handedOff ? 'bg-amber-50 border border-amber-200 text-amber-800 px-3 py-2.5' : 'text-slate-500'}`} data-testid={suggestHandoff ? 'ai-handoff-suggested' : 'ai-handoff-row'}>
                 <span>{suggestHandoff && !handedOff ? 'Помощник не смог подобрать деталь. Менеджер подберёт её вручную:' : 'Помощник не помог?'}</span>
                 <Button type="button" variant="outline" size="sm" onClick={handoff} disabled={handing || handedOff || busy} className="rounded-xl border-teal-200 text-teal-700 hover:bg-teal-50" data-testid="ai-handoff-btn">

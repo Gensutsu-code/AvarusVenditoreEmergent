@@ -1,0 +1,69 @@
+/* Transparent lockup. All lettering is vector artwork; no font requests. */
+.avopt-brand {
+  --avopt-brand-width: 300px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: var(--avopt-brand-width);
+  max-width: 100%;
+  aspect-ratio: 5.025 / 1;
+  flex: 0 1 auto;
+  vertical-align: middle;
+  line-height: 0;
+  isolation: isolate;
+  color: inherit;
+  background: transparent;
+}
+.avopt-brand .avopt-mark {
+  display: block;
+  position: relative;
+  align-self: stretch;
+  flex: 0 0 14.33%;
+  min-width: 0;
+  z-index: 2;
+  transform: scale(1.2);
+  transform-origin: center;
+}
+.avopt-brand .avopt-mark > [data-avopt-fallback] {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border: 0;
+  pointer-events: none;
+}
+.avopt-brand .avopt-word-window {
+  display: block;
+  position: absolute;
+  left: 7.165%;
+  right: 0;
+  top: 50%;
+  aspect-ratio: 10.3668433732 / 1;
+  transform: translateY(-50%);
+  overflow: hidden;
+  z-index: 1;
+}
+.avopt-brand .avopt-word-move {
+  display: block;
+  width: 90.5585178004%;
+  margin-left: 9.4414821996%;
+  aspect-ratio: 629 / 67;
+  transform: translateX(0);
+}
+.avopt-brand[data-avopt-intro="pending"] .avopt-word-move {
+  transform: translateX(-110.4258356132%);
+}
+.avopt-brand[data-avopt-phase="intro"] .avopt-word-move {
+  will-change: transform;
+}
+.avopt-brand[data-avopt-paused="true"] .avopt-bearing-rotor,
+.avopt-brand[data-avopt-paused="true"] .avopt-bearing-inner {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .avopt-brand[data-avopt-intro="pending"] .avopt-word-move {
+    transform: none;
+  }
+}

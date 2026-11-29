@@ -3,7 +3,9 @@ import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Search, Package, X, Loader2 } from 'lucide-react';
 import { Input } from './ui/input';
+import { useFeatures } from '../context/FeaturesContext';
 import { trackSearch } from '../utils/tracker';
+import { demandIntent } from '../lib/searchDemand';
 import { motion, AnimatePresence } from 'framer-motion';
 import { isProductAvailable } from '../utils/productHelpers';
 
@@ -12,11 +14,15 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 export const SearchDropdown = ({ 
   placeholder = "Поиск по названию или артикулу...",
   compact = false,
+  headerSearch = false,
   onSelect,
   showSearchButton = false,
   className = "",
   variant = "default"
 }) => {
+  const config = useFeatures().settings.catalog_ui || {};
+  const minChars = config.search_min_chars ?? 2;
+  const resultLimit = config.search_limit ?? 8;
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -40,7 +46,7 @@ export const SearchDropdown = ({
 
   // Debounced search
   const searchProducts = useCallback(async (searchQuery) => {
-    if (!searchQuery || searchQuery.length < 2) {
+    if (!searchQuery || searchQuery.length < minChars) {
       setResults([]);
       setIsOpen(false);
       return;
@@ -49,7 +55,7 @@ export const SearchDropdown = ({
     setLoading(true);
     try {
       const res = await axios.get(`${API}/products/search`, {
-        params: { q: searchQuery, limit: 8 }
+        params: { q: searchQuery, limit: resultLimit }
       });
       setResults(res.data.products || []);
       setIsOpen(true);
@@ -59,7 +65,7 @@ export const SearchDropdown = ({
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [minChars, resultLimit]);
 
   const handleInputChange = (e) => {
     const value = e.target.value;
@@ -87,20 +93,22 @@ export const SearchDropdown = ({
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && query.length >= 2) {
-      setIsOpen(false);
-      navigate(`/catalog?search=${encodeURIComponent(query)}`);
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleSearchSubmit(false);
     }
     if (e.key === 'Escape') {
       setIsOpen(false);
     }
   };
 
-  const handleSearchSubmit = () => {
-    if (query.trim().length >= 2) {
-      trackSearch(query.trim());
+  const handleSearchSubmit = (trackExisting = true) => {
+    if (query.trim().length >= minChars) {
+      if (trackExisting) trackSearch(query.trim());
       setIsOpen(false);
-      navigate(`/catalog?search=${encodeURIComponent(query.trim())}`);
+      navigate(`/catalog?search=${encodeURIComponent(query.trim())}`, {
+        state:{demand:demandIntent(headerSearch ? 'header' : 'catalog')},
+      });
     }
   };
 
@@ -174,7 +182,7 @@ export const SearchDropdown = ({
                     value={query}
                     onChange={handleInputChange}
                     onKeyDown={handleKeyDown}
-                    onFocus={() => { setIsFocused(true); if (query.length >= 2 && results.length > 0) setIsOpen(true); }}
+                    onFocus={() => { setIsFocused(true); if (query.length >= minChars && results.length > 0) setIsOpen(true); }}
                     onBlur={() => setIsFocused(false)}
                     placeholder={placeholder}
                     className={`${compact ? 'pl-11 pr-9 h-9 text-sm' : 'pl-12 pr-12 h-12 text-base'} w-full rounded-2xl bg-white border-0 focus:ring-0 focus-visible:ring-0 focus:outline-none placeholder:text-rose-300/80 text-slate-700 font-medium`}
@@ -217,13 +225,13 @@ export const SearchDropdown = ({
             </>
           ) : (
             <>
-              <Search className={`absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 ${compact ? 'w-4 h-4' : 'w-5 h-5'}`} />
+              {headerSearch ? <button type="button" aria-label="Поиск по каталогу" onClick={() => query.trim().length >= minChars ? handleSearchSubmit() : navigate('/catalog')} className="absolute inset-y-0 left-0 z-10 px-3 text-teal-700"><Search size={19}/></button> : <Search className={`absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 ${compact ? 'w-4 h-4' : 'w-5 h-5'}`} />}
               <Input
                 type="text"
                 value={query}
                 onChange={handleInputChange}
                 onKeyDown={handleKeyDown}
-                onFocus={() => query.length >= 2 && results.length > 0 && setIsOpen(true)}
+                onFocus={() => query.length >= minChars && results.length > 0 && setIsOpen(true)}
                 placeholder={placeholder}
                 className={`${compact ? 'pl-9 pr-8 h-9 text-sm' : 'pl-11 pr-10 h-12'} rounded-xl backdrop-blur-sm border-slate-200 focus:border-teal-400 focus:ring-teal-200 bg-white/80`}
                 data-testid="search-input"
@@ -313,10 +321,7 @@ export const SearchDropdown = ({
             {/* View all results */}
             <div className="p-2 border-t border-slate-100 bg-slate-50/50">
               <button
-                onClick={() => {
-                  setIsOpen(false);
-                  navigate(`/catalog?search=${encodeURIComponent(query)}`);
-                }}
+                onClick={() => handleSearchSubmit(false)}
                 className="w-full py-2 text-sm text-teal-600 hover:text-teal-700 font-medium transition-colors"
               >
                 Показать все результаты →
@@ -328,7 +333,7 @@ export const SearchDropdown = ({
 
       {/* No results message */}
       <AnimatePresence>
-        {isOpen && query.length >= 2 && results.length === 0 && !loading && (
+        {isOpen && query.length >= minChars && results.length === 0 && !loading && (
           <motion.div
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -345,7 +350,7 @@ export const SearchDropdown = ({
         {showSearchButton && (
           <button
             onClick={handleSearchSubmit}
-            className="h-12 px-16 bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white font-semibold rounded-xl shadow-lg shadow-teal-500/30 transition-all flex-shrink-0"
+            className="h-12 px-5 sm:px-9 bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white font-semibold rounded-xl shadow-lg shadow-teal-500/30 transition-all flex-shrink-0"
             data-testid="search-submit-btn"
           >
             Найти

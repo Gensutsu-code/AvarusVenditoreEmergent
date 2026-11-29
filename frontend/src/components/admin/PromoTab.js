@@ -17,6 +17,8 @@ export default function PromoTab({
 }) {
   const localFileRef = useRef(null);
   const fileRef = promoFileRef || localFileRef;
+  const repeatMinutes = promoBanner.repeat_interval_minutes ?? 1440;
+  const validRepeatMinutes = Number.isSafeInteger(repeatMinutes) && repeatMinutes >= 1;
 
   return (
     <div className="p-6">
@@ -30,6 +32,27 @@ export default function PromoTab({
             data-testid="promo-enabled"
           />
           <Label className={isDark ? 'text-zinc-300' : ''}>Показывать баннер</Label>
+        </div>
+
+        <div>
+          <Label htmlFor="promo-repeat-interval" className={`text-xs font-bold uppercase ${isDark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+            Повторный показ через, мин
+          </Label>
+          <Input
+            id="promo-repeat-interval"
+            type="number"
+            min={1}
+            step={1}
+            value={repeatMinutes}
+            onChange={(e) => setPromoBanner({ ...promoBanner, repeat_interval_minutes: e.target.value === '' ? '' : Number(e.target.value) })}
+            aria-describedby="promo-repeat-hint"
+            aria-invalid={!validRepeatMinutes}
+            className={`mt-1 w-32 ${isDark ? 'bg-zinc-900/50 border-zinc-700 text-zinc-100' : ''}`}
+            data-testid="promo-repeat-interval"
+          />
+          <p id="promo-repeat-hint" className={`mt-1 text-xs ${validRepeatMinutes ? 'text-zinc-500' : 'text-red-600'}`}>
+            {validRepeatMinutes ? 'Отсчёт начинается после закрытия баннера. 1440 мин = 24 часа.' : 'Введите целое число от 1.'}
+          </p>
         </div>
 
         <div>
@@ -175,7 +198,7 @@ export default function PromoTab({
           </div>
         )}
 
-        <Button onClick={handleSavePromoBanner} className="bg-teal-500 hover:bg-teal-600" data-testid="save-promo-btn">
+        <Button onClick={handleSavePromoBanner} disabled={!validRepeatMinutes} className="bg-teal-500 hover:bg-teal-600" data-testid="save-promo-btn">
           <Save className="w-4 h-4 mr-2" />
           Сохранить баннер
         </Button>

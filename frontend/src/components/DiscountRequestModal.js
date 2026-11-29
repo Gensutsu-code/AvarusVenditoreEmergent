@@ -3,8 +3,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { Button } from './ui/button';
 import { Textarea } from './ui/textarea';
 import { Tag, X, Send, Image, Loader2 } from 'lucide-react';
+import { useFeatures } from '../context/FeaturesContext';
 import { toast } from 'sonner';
 import axios from 'axios';
+import { extendedFeatureDefaults } from '../lib/extendedFeatureDefaults';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -14,10 +16,15 @@ export default function DiscountRequestModal({ open, onClose, product }) {
   const [uploading, setUploading] = useState(false);
   const [sending, setSending] = useState(false);
   const fileRef = useRef(null);
+  const { settings } = useFeatures();
+  const prefs = { ...extendedFeatureDefaults.price_requests, ...settings.price_requests };
+  const showPhoto = prefs.photo_mode !== 'off';
+  const needsPhoto = prefs.photo_mode === 'required';
+
 
   const handleUploadImage = async (e) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !showPhoto) return;
     if (!file.type.startsWith('image/')) {
       toast.error('Выберите изображение');
       return;
@@ -41,6 +48,10 @@ export default function DiscountRequestModal({ open, onClose, product }) {
   };
 
   const handleSubmit = async () => {
+    if (needsPhoto && !imageUrl) {
+      toast.error('Прикрепите фото к запросу');
+      return;
+    }
     if (!message.trim()) {
       toast.error('Опишите ваш запрос');
       return;
@@ -50,7 +61,7 @@ export default function DiscountRequestModal({ open, onClose, product }) {
       await axios.post(`${API}/discount-requests`, {
         product_id: product.id,
         message: message.trim(),
-        image_url: imageUrl || null
+        image_url: showPhoto ? imageUrl || null : null
       });
       toast.success('Запрос отправлен! Мы рассмотрим его и ответим вам.');
       setMessage('');
@@ -98,9 +109,9 @@ export default function DiscountRequestModal({ open, onClose, product }) {
           </div>
 
           {/* Rules */}
-          <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 leading-relaxed">
-            Если вы нашли товар дешевле чем у нас, просто пришлите нам скриншот или накладную с артикулом и ценой товара. Мы рассмотрим ваш случай и сделаем для вас индивидуальную цену.
-          </div>
+          {prefs.instructions && <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-[11px] text-amber-800 leading-relaxed">
+            {prefs.instructions}
+          </div>}
 
           {/* Message */}
           <Textarea
@@ -112,7 +123,7 @@ export default function DiscountRequestModal({ open, onClose, product }) {
           />
 
           {/* Image upload */}
-          <div>
+          {showPhoto && <div>
             <input type="file" ref={fileRef} onChange={handleUploadImage} accept="image/*" className="hidden" />
             {imageUrl ? (
               <div className="relative inline-block">
@@ -123,13 +134,13 @@ export default function DiscountRequestModal({ open, onClose, product }) {
               </div>
             ) : (
               <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()} disabled={uploading} className="gap-2 h-8 text-xs" data-testid="discount-upload-image-btn">
-                {uploading ? <><Loader2 className="w-3 h-3 animate-spin" />Загрузка...</> : <><Image className="w-3 h-3" />Прикрепить фото</>}
+                {uploading ? <><Loader2 className="w-3 h-3 animate-spin" />Загрузка...</> : <><Image className="w-3 h-3" />{needsPhoto ? 'Прикрепить обязательное фото' : 'Прикрепить фото'}</>}
               </Button>
             )}
-          </div>
+          </div>}
 
           {/* Submit */}
-          <Button onClick={handleSubmit} disabled={sending || !message.trim()} className="w-full bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white rounded-xl h-10 text-sm" data-testid="discount-request-submit">
+          <Button onClick={handleSubmit} disabled={sending || uploading || !message.trim() || (needsPhoto && !imageUrl)} className="w-full bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white rounded-xl h-10 text-sm" data-testid="discount-request-submit">
             {sending ? <><Loader2 className="w-4 h-4 animate-spin mr-2" />Отправка...</> : <><Send className="w-4 h-4 mr-2" />Отправить запрос</>}
           </Button>
         </div>

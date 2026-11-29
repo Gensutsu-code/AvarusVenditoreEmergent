@@ -10,7 +10,7 @@ import { RegionProvider } from "./context/RegionContext";
 import { ThemeProvider, useTheme } from "./context/ThemeContext";
 import { Header } from "./components/Header";
 import { ChatWidget } from "./components/ChatWidget";
-import { FloatingPromoBanner } from "./components/HeaderPromoBanner";
+import { HeaderPromoBanner } from "./components/HeaderPromoBanner";
 import { trackPageView } from "./utils/tracker";
 import axios from "axios";
 
@@ -37,20 +37,12 @@ import CreditPage from "./pages/CreditPage";
 import ContactPage from "./pages/ContactPage";
 import GaragePage from "./pages/GaragePage";
 import PartsHubPage from "./pages/PartsHubPage";
-import { AdminSidebar } from "./components/admin/AdminSidebar";
+
 
 // Staff cabinets are downloaded only by staff
-const AdminPage = lazy(() => import("./pages/AdminPage"));
-const AdminProfilePage = lazy(() => import("./pages/AdminProfilePage"));
-const AdminOrdersPage = lazy(() => import("./pages/AdminOrdersPage"));
-const AdminChatsPage = lazy(() => import("./pages/AdminChatsPage"));
-const AdminCartsPage = lazy(() => import("./pages/AdminCartsPage"));
+const PartnerWorkspace = lazy(() => import("./pages/PartnerWorkspace"));
+const AdminWorkspace = lazy(() => import("./pages/AdminWorkspace"));
 const AdminFeaturesPage = lazy(() => import("./pages/AdminFeaturesPage"));
-const AdminNotificationsPage = lazy(() => import("./pages/AdminNotificationsPage"));
-const AdminReturnsPage = lazy(() => import("./pages/AdminReturnsPage"));
-const AdminProductsPage = lazy(() => import("./pages/AdminProductsPage"));
-const AdminCreditPage = lazy(() => import("./pages/AdminCreditPage"));
-const AdminStaffPage = lazy(() => import("./pages/AdminStaffPage"));
 const ManagerPage = lazy(() => import("./pages/ManagerPage"));
 const WarehousesMapPage = lazy(() => import("./pages/WarehousesMapPage"));
 const ManagerShowcasePage = lazy(() => import("./pages/ManagerShowcasePage"));
@@ -106,10 +98,17 @@ function AppContent() {
 
   // Track page views for non-admin users
   useEffect(() => {
-    if (user && !isAdmin) {
+    if (user && !isAdmin && user.role !== 'partner' && !location.pathname.startsWith('/partner')) {
       trackPageView(location.pathname);
     }
   }, [location.pathname, user, isAdmin]);
+
+  if (location.pathname === '/partner' || location.pathname.startsWith('/partner/')) {
+    if (loading) return null;
+    if (user?.role !== 'partner') return <Navigate to={user ? (user.role==='admin'?'/admin':user.role==='manager'?'/manager':'/catalog') : '/login'} replace />;
+    return <><Suspense fallback={null}><PartnerWorkspace /></Suspense><Toaster position="top-center"/></>;
+  }
+  if (user?.role === 'partner') return <Navigate to="/partner" replace />;
 
   // Routes that must always be accessible (login, admin panel, auth flows)
   const isProtectedRoute = location.pathname === '/login' || location.pathname === '/register' || location.pathname.startsWith('/admin') || location.pathname === '/forgot-password' || location.pathname === '/reset-password';
@@ -133,13 +132,14 @@ function AppContent() {
   const pageMaint = pageKey && maintenance.pages?.[pageKey];
   const isPageDown = pageMaint?.enabled && !isAdmin && !isProtectedRoute;
 
-  // Managers only have their cabinet, the AI assistant and their profile
-  const managerPaths = ['/manager', '/parts', '/assistant', '/account'];
+  // Demo managers can also return to the role selector.
+  const managerPaths = ['/manager', '/parts', '/assistant', '/account', '/login'];
   if (user?.role === 'manager' && !managerPaths.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/`))) {
     return <Navigate to="/manager" replace />;
   }
   const isManager = user?.role === 'manager';
-  const showAdminPanel = isAdmin && location.pathname.startsWith('/admin') && !['/admin/orders', '/admin/chats'].includes(location.pathname);
+  const isGuestHome = !user && location.pathname === '/';
+  const isCatalogPage = /^\/catalog\/?$/.test(location.pathname);
 
   // Pages of a switched-off function send everyone back to the start page
   if (featuresLoaded && blockedFeature(location.pathname)) {
@@ -148,10 +148,9 @@ function AppContent() {
 
   return (
     <div className={`min-h-screen flex flex-col ${isDark ? 'bg-zinc-950' : 'bg-gradient-to-br from-cyan-50 via-pink-50 to-cyan-50'}`}>
+      {!isAdmin && !isManager && !isGuestHome && location.pathname !== '/contact' && isOn('promo_banner') && <HeaderPromoBanner />}
       <Header />
-      {!isAdmin && !isManager && location.pathname !== '/contact' && isOn('promo_banner') && <FloatingPromoBanner />}
       <main className="flex-1 md:flex">
-        {showAdminPanel && <AdminSidebar />}
         <div className="flex-1 min-w-0">
         {isPageDown ? (
           <PageMaintenanceBanner message={pageMaint.message} />
@@ -166,7 +165,7 @@ function AppContent() {
           >
           <Suspense fallback={null}>
           <Routes location={location}>
-          <Route path="/" element={<HomePage />} />
+          <Route path="/" element={loading ? null : user && !isAdmin ? <Navigate to="/catalog" replace /> : <HomePage />} />
           <Route path="/catalog" element={<CatalogPage />} />
           <Route path="/parts" element={<PartsHubPage />} />
           <Route path="/parts-finder" element={<Navigate to="/parts?mode=params" replace />} />
@@ -178,21 +177,23 @@ function AppContent() {
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
           <Route path="/account" element={<AccountPage />} />
-          <Route path="/admin" element={<AdminPage />} />
-          <Route path="/admin/profile" element={<AdminProfilePage />} />
-          <Route path="/admin/orders" element={<AdminOrdersPage />} />
-          <Route path="/admin/chats" element={<AdminChatsPage />} />
-          <Route path="/admin/carts" element={<AdminCartsPage />} />
-          <Route path="/admin/returns" element={<AdminReturnsPage />} />
-          <Route path="/admin/staff" element={<AdminStaffPage />} />
+          <Route path="/admin" element={<AdminWorkspace />} />
+          <Route path="/admin/profile" element={<AdminWorkspace />} />
+          <Route path="/admin/orders" element={<AdminWorkspace />} />
+          <Route path="/admin/chats" element={<AdminWorkspace />} />
+          <Route path="/admin/carts" element={<AdminWorkspace />} />
+          <Route path="/admin/returns" element={<AdminWorkspace />} />
+          <Route path="/admin/staff" element={<AdminWorkspace />} />
+          <Route path="/admin/crm" element={<AdminWorkspace />} />
+          <Route path="/admin/communications" element={<AdminWorkspace />} />
           <Route path="/admin/features" element={<AdminFeaturesPage />} />
           <Route path="/manager" element={<ManagerPage />} />
           <Route path="/manager/showcase" element={<ManagerShowcasePage />} />
           <Route path="/manager/showcase/:id" element={<ManagerProductPage />} />
           <Route path="/garage" element={<GaragePage />} />
-          <Route path="/admin/products" element={<AdminProductsPage />} />
-          <Route path="/admin/credit" element={<AdminCreditPage />} />
-          <Route path="/admin/warehouse" element={<Navigate to="/admin" replace />} />
+          <Route path="/admin/products" element={<AdminWorkspace />} />
+          <Route path="/admin/credit" element={<AdminWorkspace />} />
+          <Route path="/admin/warehouse" element={<AdminWorkspace />} />
           <Route path="/credit" element={<CreditPage />} />
           <Route path="/contact" element={<ContactPage />} />
           <Route path="/warehouses" element={<WarehousesMapPage />} />
@@ -203,7 +204,7 @@ function AppContent() {
           <Route path="/news" element={<NewsPage />} />
           <Route path="/news/:newsId" element={<NewsPage />} />
           <Route path="/notifications" element={<NotificationsPage />} />
-          <Route path="/admin/notifications" element={<AdminNotificationsPage />} />
+          <Route path="/admin/notifications" element={<AdminWorkspace />} />
           <Route path="/product/:id" element={<ProductPage />} />
         </Routes>
           </Suspense>
@@ -212,8 +213,8 @@ function AppContent() {
         )}
         </div>
       </main>
-      {!isAdmin && !isManager && <Footer />}
-      {!isAdmin && !isManager && isOn('chat') && <ChatWidget />}
+      {!isAdmin && !isManager && <Footer loginRequired={isGuestHome} alignWithCatalog={isCatalogPage} />}
+      {!isAdmin && !isManager && isOn('chat') && <ChatWidget loginRequired={isGuestHome} compact={isCatalogPage} />}
       <Toaster position="top-center" />
     </div>
   );

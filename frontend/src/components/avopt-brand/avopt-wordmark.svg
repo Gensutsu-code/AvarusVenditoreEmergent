@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="avopt-wordmark" viewBox="-1 -1 629 67" fill="currentColor" role="img" aria-label="AVOPT.STORE" focusable="false">
+<title>AVOPT.STORE</title>
+<desc>Geometric uppercase wordmark. Both O letters are circular ball bearings with continuously rotating rolling elements.</desc>
+<style>
+.avopt-wordmark{display:block;width:100%;height:100%;overflow:visible}
+.avopt-wordmark .avopt-bearing-rotor{transform-box:fill-box;transform-origin:center;animation:avopt-bearing-roll 3.5s linear infinite}
+.avopt-wordmark .avopt-bearing-inner{transform-box:fill-box;transform-origin:center;animation:avopt-bearing-inner-roll 2.8s linear infinite}
+@keyframes avopt-bearing-roll{to{transform:rotate(-360deg)}}
+@keyframes avopt-bearing-inner-roll{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.avopt-wordmark .avopt-bearing-rotor,.avopt-wordmark .avopt-bearing-inner{animation:none}}
+</style>
+<g transform="translate(0 0)"><path fill-rule="evenodd" d="M0 64 22 0h12l22 64H43.5l-5.9-18H18.4l-5.9 18ZM22.1 35h11.8L28 17Z"/></g>
+<g transform="translate(64 0)"><path d="M0 0h12.5L28 46 43.5 0H56L34 64H22Z"/></g>
+<g class="avopt-bearing" transform="translate(128 0)" aria-hidden="true">
+<circle cx="32" cy="32" r="29.5" fill="none" stroke="currentColor" stroke-width="5"/>
+<circle cx="32" cy="32" r="21.4" fill="none" stroke="currentColor" stroke-width="10" opacity=".11"/>
+<g class="avopt-bearing-rotor">
+<circle cx="32" cy="32" r="21.4" fill="none" stroke="currentColor" stroke-width="1.15" opacity=".24"/>
+<circle cx="53.40000" cy="32.00000" r="4.1" fill="#86e871"/><circle cx="47.13209" cy="47.13209" r="4.1" fill="currentColor"/><circle cx="32.00000" cy="53.40000" r="4.1" fill="currentColor"/><circle cx="16.86791" cy="47.13209" r="4.1" fill="currentColor"/><circle cx="10.60000" cy="32.00000" r="4.1" fill="#86e871"/><circle cx="16.86791" cy="16.86791" r="4.1" fill="currentColor"/><circle cx="32.00000" cy="10.60000" r="4.1" fill="currentColor"/><circle cx="47.13209" cy="16.86791" r="4.1" fill="currentColor"/>
+</g>
+<g class="avopt-bearing-inner">
+<circle cx="32" cy="32" r="13.2" fill="none" stroke="currentColor" stroke-width="5"/>
+<path d="M32 18.8a13.2 13.2 0 0 1 6.6 1.768" fill="none" stroke="#58ce91" stroke-width="2.1"/>
+</g>
+</g>
+<g transform="translate(200 0)"><path fill-rule="evenodd" d="M0 64V0h27a21 21 0 0 1 0 42H12v22ZM12 11v20h15a10 10 0 0 0 0-20Z"/></g>
+<g transform="translate(257 0)"><path d="M0 0h50v11H31v53H19V11H0Z"/></g>
+<g transform="translate(337 0)"><path d="M43 10C37 5.8 30.7 5 23.5 5.5C13.4 6.2 6.5 11.3 7.2 19.7C7.9 27.7 15.1 29.5 25 32C36.6 35 44 38.2 43.8 47.1C43.6 55.3 36.2 59 25.8 59C16.4 59 8.6 56.8 3.2 51.9" fill="none" stroke="currentColor" stroke-width="11" stroke-linecap="butt"/></g>
+<g transform="translate(395 0)"><path d="M0 0h50v11H31v53H19V11H0Z"/></g>
+<g transform="translate(525 0)"><path fill-rule="evenodd" d="M0 64V0h27a21 21 0 0 1 6.3 41L51 64H36L20.3 42H12v22ZM12 11v20h15a10 10 0 0 0 0-20Z"/></g>
+<g class="avopt-bearing" transform="translate(453 0)" aria-hidden="true">
+<circle cx="32" cy="32" r="29.5" fill="none" stroke="currentColor" stroke-width="5"/>
+<circle cx="32" cy="32" r="21.4" fill="none" stroke="currentColor" stroke-width="10" opacity=".11"/>
+<g class="avopt-bearing-rotor">
+<circle cx="32" cy="32" r="21.4" fill="none" stroke="currentColor" stroke-width="1.15" opacity=".24"/>
+<circle cx="53.40000" cy="32.00000" r="4.1" fill="#86e871"/><circle cx="47.13209" cy="47.13209" r="4.1" fill="currentColor"/><circle cx="32.00000" cy="53.40000" r="4.1" fill="currentColor"/><circle cx="16.86791" cy="47.13209" r="4.1" fill="currentColor"/><circle cx="10.60000" cy="32.00000" r="4.1" fill="#86e871"/><circle cx="16.86791" cy="16.86791" r="4.1" fill="currentColor"/><circle cx="32.00000" cy="10.60000" r="4.1" fill="currentColor"/><circle cx="47.13209" cy="16.86791" r="4.1" fill="currentColor"/>
+</g>
+<g class="avopt-bearing-inner">
+<circle cx="32" cy="32" r="13.2" fill="none" stroke="currentColor" stroke-width="5"/>
+<path d="M32 18.8a13.2 13.2 0 0 1 6.6 1.768" fill="none" stroke="#58ce91" stroke-width="2.1"/>
+</g>
+</g>
+<g transform="translate(584 0)"><path d="M0 0h43v11H12v15.5h27v11H12V53h31v11H0Z"/></g>
+<circle cx="320" cy="59" r="5"/>
+</svg>

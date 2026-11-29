@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 export default function BonusTab(props) {
+  const isCustomerView = props.mode === 'customers';
   const {
     bonusPrograms,
     setBonusPrograms,
@@ -79,7 +80,7 @@ export default function BonusTab(props) {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.3, ease: "easeOut" }}
             >
-              <RewardSettings />
+              {!isCustomerView && <><RewardSettings rulesOnly />
 
               {/* Header with Add Button */}
               <div className="bg-gradient-to-br from-teal-50/50 to-emerald-50/30 rounded-2xl p-6 border border-teal-100/50">
@@ -162,6 +163,7 @@ export default function BonusTab(props) {
                 </div>
               </div>
 
+              </>}
               {/* Programs List */}
               {bonusPrograms.length === 0 ? (
                 <div className="bg-white/80 backdrop-blur-sm border border-dashed border-teal-200 rounded-2xl p-12 text-center">
@@ -169,7 +171,7 @@ export default function BonusTab(props) {
                     <Gift className="w-8 h-8 text-teal-400" />
                   </div>
                   <p className="text-slate-600 font-medium">Нет бонусных программ</p>
-                  <p className="text-sm text-slate-400 mt-1">Создайте первую программу для начала работы</p>
+                  <p className="text-sm text-slate-400 mt-1">{isCustomerView ? 'Участники появятся после подключения программы.' : 'Создайте первую программу для начала работы'}</p>
                 </div>
               ) : (
                 <div className="space-y-4">
@@ -183,6 +185,7 @@ export default function BonusTab(props) {
                             : 'hover:bg-slate-50'
                         }`}
                         onClick={async () => {
+                          if (!isCustomerView) return;
                           if (selectedProgramId === program.id) {
                             setSelectedProgramId(null);
                             setProgramUsers([]);
@@ -225,7 +228,7 @@ export default function BonusTab(props) {
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <button
+                          {!isCustomerView && <><button
                             className="p-2 rounded-lg bg-slate-100 hover:bg-teal-100 text-slate-500 hover:text-teal-600 transition-colors"
                             onClick={(e) => {
                               e.stopPropagation();
@@ -256,14 +259,15 @@ export default function BonusTab(props) {
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
-                          <ChevronDown className={`w-5 h-5 text-slate-400 transition-transform duration-300 ${
+                          </>}
+                          {isCustomerView && <ChevronDown className={`w-5 h-5 text-slate-400 transition-transform duration-300 ${
                             selectedProgramId === program.id ? 'rotate-180' : ''
-                          }`} />
+                          }`} />}
                         </div>
                       </div>
 
                       {/* Program Users (Expandable) */}
-                      {selectedProgramId === program.id && (
+                      {isCustomerView && selectedProgramId === program.id && (
                         <div className="border-t border-slate-100">
                           <div className="bg-gradient-to-r from-slate-50 to-white px-6 py-3 flex items-center gap-2">
                             <Users className="w-4 h-4 text-teal-500" />
@@ -354,6 +358,7 @@ export default function BonusTab(props) {
               )}
 
               {/* Combined History & Prize Requests Section */}
+              {isCustomerView && (
               <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div className="bg-gradient-to-r from-slate-50 to-white px-6 py-4 border-b border-slate-100 flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -383,7 +388,7 @@ export default function BonusTab(props) {
                   ) : (
                     <div className="space-y-3">
                       {prizeRedemptions.map(redemption => (
-                        <div key={redemption.id} className={`p-4 rounded-xl border transition-all hover:shadow-md ${
+                        <div key={redemption.id} id={'attention-prize-'+redemption.id} className={`p-4 rounded-xl border transition-all hover:shadow-md ${
                           redemption.status === 'pending' ? 'bg-gradient-to-r from-yellow-50 to-orange-50 border-yellow-200' :
                           redemption.status === 'approved' ? 'bg-gradient-to-r from-emerald-50 to-green-50 border-emerald-200' :
                           redemption.status === 'issued' ? 'bg-gradient-to-r from-blue-50 to-cyan-50 border-blue-200' :
@@ -486,6 +491,7 @@ export default function BonusTab(props) {
                   )}
                 </div>
               </div>
+              )}
             </motion.div>
           </TabsContent>
 

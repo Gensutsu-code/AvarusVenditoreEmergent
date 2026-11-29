@@ -34,7 +34,7 @@ export const CashbackWithdrawals = () => {
   return (
     <div className="border border-slate-200 rounded-xl divide-y divide-slate-100" data-testid="admin-cashback-withdrawals">
       {items.map((w) => (
-        <div key={w.id} className="flex items-start gap-4 px-4 py-3 flex-wrap" data-testid={`admin-withdrawal-${w.id}`}>
+        <div key={w.id} id={'attention-withdrawal-'+w.id} className="flex items-start gap-4 px-4 py-3 flex-wrap" data-testid={`admin-withdrawal-${w.id}`}>
           <div className="flex-1 min-w-[220px]">
             <p className="text-sm font-semibold text-slate-800">{w.user_name || w.user_email} <span className="font-normal text-slate-400">· {new Date(w.created_at).toLocaleDateString('ru-RU')}</span></p>
             <p className="text-xs text-slate-500 whitespace-pre-wrap break-words">{w.details}</p>

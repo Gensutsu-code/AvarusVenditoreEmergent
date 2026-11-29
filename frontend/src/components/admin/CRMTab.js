@@ -1,5 +1,7 @@
+import { getWorkspacePreferences } from '../../lib/workspacePreferences';
 import { useState, useEffect, useRef } from 'react';
-import { Users, BarChart3, TrendingUp, Calendar, UserCheck, Pencil, Trash2, ChevronDown, User, ShoppingBag, Package, Clock, DollarSign, Target, RefreshCw, Activity, ShieldOff, ShieldCheck, Plus, Minus, X } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Users, BarChart3, TrendingUp, Calendar, Pencil, Trash2, ChevronDown, User, ShoppingBag, Package, Clock, DollarSign, Target, RefreshCw, ShieldOff, ShieldCheck, Plus, Minus, X } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -12,18 +14,27 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 export const CRMTab = ({
   users,
   setUsers,
-  stats,
   formatPrice,
   handleEditUser,
   handleDeleteUser,
   handleBlockUser,
   onViewAnalytics,
-  onEditRawData,
+  onAddUser,
+  mode = 'clients',
   isDark = false
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState('clients');
-  const [expandedUser, setExpandedUser] = useState(null);
-  const [statsPeriod, setStatsPeriod] = useState('month');
+  const [search, setSearch] = useState('');
+  const clients = users.filter(u => !['admin', 'manager'].includes(u.role));
+  const needle = search.trim().toLowerCase();
+
+  const [params] = useSearchParams();
+  const requestedClient = params.get('client');
+  const visibleClients = requestedClient && params.get('focus') === 'client' ?
+    clients.filter(u => u.id === requestedClient) :
+    clients.filter(u => [u.name, u.email, u.phone].some(v => String(v || '').toLowerCase().includes(needle)));
+  const [expandedUser, setExpandedUser] = useState(requestedClient);
+  useEffect(() => { setExpandedUser(requestedClient); }, [requestedClient]);
+  const [statsPeriod, setStatsPeriod] = useState(() => getWorkspacePreferences('analytics').clientsPeriod);
   const [analyticsData, setAnalyticsData] = useState(null);
   const [loadingAnalytics, setLoadingAnalytics] = useState(false);
   const [balanceModal, setBalanceModal] = useState(null); // { user, action: 'credit'|'debit' }
@@ -34,16 +45,16 @@ export const CRMTab = ({
   // Fetch analytics data
   const fetchAnalyticsRef = useRef(null);
   useEffect(() => {
-    if (activeSubTab === 'analytics') {
+    if (mode === 'analytics') {
       fetchAnalyticsRef.current();
     }
-  }, [activeSubTab, statsPeriod, fetchAnalyticsRef]);
+  }, [mode, statsPeriod, fetchAnalyticsRef]);
 
   const fetchAnalytics = async () => {
     setLoadingAnalytics(true);
     try {
       const res = await axios.get(`${API}/admin/analytics/detailed?period=${statsPeriod}`);
-      setAnalyticsData(res.data);
+      setAnalyticsData(res.data && !Array.isArray(res.data) ? res.data : null);
     } catch (err) {
       console.error('Failed to fetch analytics', err);
     } finally {
@@ -51,10 +62,6 @@ export const CRMTab = ({
     }
   };
   fetchAnalyticsRef.current = fetchAnalytics;
-
-  const subTabs = [
-    { id: 'clients', label: 'Клиенты', icon: Users },
-  ];
 
   // Customer role colors
   const getStatusColor = (role) => {
@@ -117,57 +124,36 @@ export const CRMTab = ({
 
   return (
     <div className="space-y-6">
-      {/* Sub-tabs */}
-      <div className={`flex gap-2 border-b pb-4 ${isDark ? 'border-zinc-700' : 'border-zinc-200'}`}>
-        {subTabs.map((tab) => {
-          const Icon = tab.icon;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveSubTab(tab.id)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-                activeSubTab === tab.id
-                  ? isDark 
-                    ? 'bg-teal-500/20 text-teal-400 border border-teal-500/30' 
-                    : 'bg-teal-500 text-white'
-                  : isDark
-                    ? 'bg-zinc-800/50 text-zinc-400 hover:bg-zinc-700/50 border border-zinc-700/50'
-                    : 'bg-zinc-100 text-zinc-600 hover:bg-zinc-200'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              {tab.label}
-              {tab.id === 'clients' && (
-                <span className={`ml-1 text-xs px-1.5 py-0.5 rounded-full ${isDark ? 'bg-zinc-700/50' : 'bg-white/20'}`}>
-                  {users.length}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
+      {mode !== 'analytics' && (
+        <div className="flex flex-wrap items-center gap-3">
+          <input type="search" value={search} onChange={e => setSearch(e.target.value)} aria-label="Поиск клиентов" placeholder="Имя, телефон или email" className="w-full max-w-sm rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+          {mode === 'clients' && <Link className="rounded-xl border px-3 py-2 text-sm font-semibold text-teal-700" to="/admin/crm?sub=conditions">Настройки клиентов</Link>}
+          {mode === 'clients' && onAddUser && <Button onClick={onAddUser} className="bg-teal-600 text-white">Добавить клиента</Button>}
+        </div>
+      )}
+      {mode === 'balance' && (
+        <div className="divide-y rounded-xl border bg-white">
+          {visibleClients.map(u => (
+            <div key={u.id} className="flex flex-wrap items-center gap-3 p-4">
+              <div className="mr-auto"><strong>{u.name || u.email}</strong><p className="text-sm text-slate-500">{u.email}</p></div>
+              <span>{formatPrice(u.balance || 0)} ₽</span>
+              <Button variant="outline" onClick={() => openBalanceModal(u, 'credit')}>Начислить</Button>
+              <Button variant="outline" onClick={() => openBalanceModal(u, 'debit')}>Списать</Button>
+            </div>
+          ))}
+          {!visibleClients.length && <p className="p-6 text-sm text-slate-500">Клиенты не найдены</p>}
+        </div>
+      )}
       {/* Clients List */}
-      {activeSubTab === 'clients' && (
+      {mode === 'clients' && (
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           className="space-y-4"
         >
-          {/* Summary cards */}
-          <div className="grid grid-cols-3 gap-4 mb-6">
-            <div className={`p-4 rounded-xl ${isDark ? 'bg-green-500/10 border border-green-500/20' : 'bg-green-50 border border-green-100'}`}>
-              <div className={`flex items-center gap-2 mb-1 ${isDark ? 'text-teal-400' : 'text-teal-600'}`}>
-                <UserCheck className="w-4 h-4" />
-                <span className="text-xs font-medium">Всего клиентов</span>
-              </div>
-              <p className={`text-2xl font-bold ${isDark ? 'text-teal-400' : 'text-teal-700'}`}>{users.filter(u => u.role !== 'admin').length}</p>
-            </div>
-          </div>
-
           {/* Users list - Card style */}
           <div className={`rounded-xl overflow-hidden ${isDark ? 'bg-zinc-800/50 border border-zinc-700/50' : 'border border-zinc-200 bg-white'}`}>
-            {users.filter(u => u.role !== 'admin').map((user) => (
+            {visibleClients.map((user) => (
               <div key={user.id}>
                 {/* User card header */}
                 <div 
@@ -210,25 +196,7 @@ export const CRMTab = ({
                   
                   {/* Right side - orders info and actions */}
                   <div className="flex items-center gap-6">
-                    <div className="text-right">
-                      <p className={`font-mono font-bold ${isDark ? 'text-zinc-100' : 'text-zinc-900'}`}>
-                        {user.orders_count || 0} заказов
-                      </p>
-                      <p className={`text-sm ${isDark ? 'text-zinc-500' : 'text-zinc-500'}`}>
-                        {formatPrice(user.total_spent || 0)} ₽
-                      </p>
-                    </div>
                     <div className="flex items-center gap-1">
-                      <Button 
-                        variant="ghost" 
-                        size="sm"
-                        className={isDark ? 'text-teal-400 hover:text-teal-300' : 'text-teal-600 hover:text-teal-700'}
-                        onClick={(e) => { e.stopPropagation(); onViewAnalytics && onViewAnalytics({ id: user.id, name: user.name || user.email }); }}
-                        data-testid={`analytics-user-${user.id}`}
-                        title="Аналитика"
-                      >
-                        <Activity className="w-4 h-4" />
-                      </Button>
                       <Button 
                         variant="ghost" 
                         size="sm"
@@ -273,13 +241,15 @@ export const CRMTab = ({
                       transition={{ duration: 0.2 }}
                       className={`overflow-hidden ${isDark ? 'bg-zinc-800/30' : 'bg-zinc-50'}`}
                     >
-                      <div className="p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
+                      <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
                         {/* Column 1 - Personal Data */}
                         <div className={`p-4 rounded-xl ${isDark ? 'bg-zinc-800/50' : 'bg-white'} border ${isDark ? 'border-zinc-700' : 'border-zinc-200'}`}>
                           <h4 className={`text-sm font-bold uppercase mb-4 flex items-center gap-2 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
                             <User className="w-4 h-4" />
                             Личные данные
                           </h4>
+                          <Link className="mb-3 inline-block text-sm font-semibold text-teal-700" to={'/admin/crm?sub=conditions&client=' + encodeURIComponent(user.id)}>Индивидуальные условия</Link>
+                          <Link className="mb-3 ml-4 inline-block text-sm font-semibold text-teal-700" to={'/admin?sub=terms&view=loyalty&detail=club&clubTab=members&client=' + encodeURIComponent(user.id)}>Партнёрский доступ</Link>
                           <div className="space-y-3">
                             <div className="flex justify-between">
                               <span className={`text-sm ${isDark ? 'text-zinc-500' : 'text-zinc-500'}`}>ФИО:</span>
@@ -298,7 +268,15 @@ export const CRMTab = ({
                               <span className={`text-sm font-medium text-right max-w-[150px] truncate ${isDark ? 'text-zinc-200' : ''}`}>{user.address || '—'}</span>
                             </div>
                             <div className="flex justify-between">
-                              <span className={`text-sm ${isDark ? 'text-zinc-500' : 'text-zinc-500'}`}>Роль:</span>
+                              <span className="text-sm text-zinc-500">Статус:</span>
+                              <span className="text-sm font-medium">{user.customer_status === 'wholesale' ? 'Оптовый' : 'Розничный'}</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-sm text-zinc-500">Ответственный:</span>
+                              <span className="text-sm font-medium">{user.manager_name || 'Не назначен'}</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-sm text-zinc-500">Роль:</span>
                               <span className={`text-sm font-bold ${isDark ? 'text-zinc-200' : ''}`}>{getStatusLabel(user.role)}</span>
                             </div>
                             <div className="flex justify-between">
@@ -310,93 +288,7 @@ export const CRMTab = ({
                           </div>
                         </div>
 
-                        {/* Column 2 - Order Statistics */}
-                        <div className={`p-4 rounded-xl ${isDark ? 'bg-zinc-800/50' : 'bg-white'} border ${isDark ? 'border-zinc-700' : 'border-zinc-200'}`}>
-                          <h4 className={`text-sm font-bold uppercase mb-4 flex items-center gap-2 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                            <ShoppingBag className="w-4 h-4" />
-                            Статистика заказов
-                          </h4>
-                          <div className="grid grid-cols-2 gap-3 mb-4">
-                            <div className={`p-3 rounded-lg text-center ${isDark ? 'bg-teal-500/10' : 'bg-teal-50'}`}>
-                              <p className="text-2xl font-bold text-teal-500">{user.orders_count || 0}</p>
-                              <p className={`text-xs ${isDark ? 'text-zinc-500' : 'text-zinc-500'}`}>Заказов</p>
-                            </div>
-                            <div className={`p-3 rounded-lg text-center ${isDark ? 'bg-green-500/10' : 'bg-green-50'}`}>
-                              <p className="text-xl font-bold text-green-500">{formatPrice(user.total_spent || 0)} ₽</p>
-                              <p className={`text-xs ${isDark ? 'text-zinc-500' : 'text-zinc-500'}`}>Потрачено</p>
-                            </div>
-                            <div className={`p-3 rounded-lg text-center ${isDark ? 'bg-blue-500/10' : 'bg-blue-50'}`}>
-                              <p className="text-xl font-bold text-blue-500">{formatPrice(user.orders_count > 0 ? Math.round((user.total_spent || 0) / user.orders_count) : 0)} ₽</p>
-                              <p className={`text-xs ${isDark ? 'text-zinc-500' : 'text-zinc-500'}`}>Средний чек</p>
-                            </div>
-                            <div className={`p-3 rounded-lg text-center ${isDark ? 'bg-emerald-500/10' : 'bg-emerald-50'}`}>
-                              <p className="text-2xl font-bold text-emerald-500">{user.total_items || 0}</p>
-                              <p className={`text-xs ${isDark ? 'text-zinc-500' : 'text-zinc-500'}`}>Товаров</p>
-                            </div>
-                          </div>
-                          <div className="space-y-2 text-sm">
-                            <div className="flex justify-between items-center">
-                              <span className={isDark ? 'text-zinc-500' : 'text-zinc-500'}>Баланс:</span>
-                              <div className="flex items-center gap-2">
-                                <span className={`font-medium ${isDark ? 'text-zinc-200' : ''}`} data-testid={`user-balance-${user.id}`}>{formatPrice(user.balance || 0)} ₽</span>
-                                <button
-                                  onClick={(e) => { e.stopPropagation(); openBalanceModal(user, 'credit'); }}
-                                  className={`w-7 h-7 rounded-lg flex items-center justify-center transition ${isDark ? 'bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-400' : 'bg-emerald-100 hover:bg-emerald-200 text-emerald-600'}`}
-                                  title="Начислить"
-                                  data-testid={`credit-balance-btn-${user.id}`}
-                                >
-                                  <Plus className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  onClick={(e) => { e.stopPropagation(); openBalanceModal(user, 'debit'); }}
-                                  className={`w-7 h-7 rounded-lg flex items-center justify-center transition ${isDark ? 'bg-rose-500/20 hover:bg-rose-500/30 text-rose-400' : 'bg-rose-100 hover:bg-rose-200 text-rose-600'}`}
-                                  title="Списать"
-                                  data-testid={`debit-balance-btn-${user.id}`}
-                                >
-                                  <Minus className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className={isDark ? 'text-zinc-500' : 'text-zinc-500'}>Бонусы:</span>
-                              <span className={`font-medium ${isDark ? 'text-zinc-200' : ''}`}>{user.bonus_balance || 0}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className={isDark ? 'text-zinc-500' : 'text-zinc-500'}>Первый заказ:</span>
-                              <span className={`font-medium ${isDark ? 'text-zinc-200' : ''}`}>{user.first_order_date ? new Date(user.first_order_date).toLocaleString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className={isDark ? 'text-zinc-500' : 'text-zinc-500'}>Последний заказ:</span>
-                              <span className={`font-medium ${isDark ? 'text-zinc-200' : ''}`}>{user.last_order_date ? new Date(user.last_order_date).toLocaleString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</span>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Column 3 - Popular Products & Recent Orders */}
-                        <div className="space-y-4">
-                          {/* Popular Products */}
-                          <div className={`p-4 rounded-xl ${isDark ? 'bg-zinc-800/50' : 'bg-white'} border ${isDark ? 'border-zinc-700' : 'border-zinc-200'}`}>
-                            <h4 className={`text-sm font-bold uppercase mb-3 flex items-center gap-2 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                              <Package className="w-4 h-4" />
-                              Популярные товары
-                            </h4>
-                            {user.popular_products && user.popular_products.length > 0 ? (
-                              <div className="space-y-2">
-                                {user.popular_products.slice(0, 3).map((product, idx) => (
-                                  <div key={idx} className="flex justify-between items-center text-sm">
-                                    <div className="flex items-center gap-2 flex-1 min-w-0">
-                                      <span className="text-teal-500 font-mono text-xs">{product.sku || '—'}</span>
-                                      <span className={`truncate ${isDark ? 'text-zinc-300' : ''}`}>{product.name}</span>
-                                    </div>
-                                    <span className={`ml-2 ${isDark ? 'text-zinc-500' : 'text-zinc-500'}`}>{product.quantity} шт.</span>
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <p className={`text-sm ${isDark ? 'text-zinc-600' : 'text-zinc-400'}`}>Нет данных</p>
-                            )}
-                          </div>
-
+                        <div>
                           {/* Recent Orders */}
                           <div className={`p-4 rounded-xl ${isDark ? 'bg-zinc-800/50' : 'bg-white'} border ${isDark ? 'border-zinc-700' : 'border-zinc-200'}`}>
                             <h4 className={`text-sm font-bold uppercase mb-3 flex items-center gap-2 ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
@@ -408,7 +300,7 @@ export const CRMTab = ({
                                 {user.recent_orders.slice(0, 3).map((order, idx) => (
                                   <div key={idx} className="flex justify-between items-center text-sm">
                                     <div className="flex items-center gap-2">
-                                      <span className={`font-mono ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>#{order.id?.slice(-8) || '—'}</span>
+                                      <Link to={`/admin/orders?sub=orders&order=${encodeURIComponent(order.id)}`} className="font-mono text-teal-700 hover:underline">#{order.id?.slice(-8) || '—'}</Link>
                                       <span className={`text-xs px-2 py-0.5 rounded ${
                                         order.status === 'completed' ? 'bg-green-100 text-green-700' :
                                         order.status === 'cancelled' ? 'bg-red-100 text-red-700' :
@@ -417,7 +309,9 @@ export const CRMTab = ({
                                       }`}>
                                         {order.status === 'completed' ? 'выполнен' :
                                          order.status === 'cancelled' ? 'отменён' :
-                                         order.status === 'processing' ? 'в работе' : 'ожидает'}
+                                         order.status === 'processing' ? 'в работе' :
+                                         order.status === 'partially_fulfilled' ? 'частично выполнен' :
+                                         order.status === 'pending' ? 'ожидает' : order.status}
                                       </span>
                                     </div>
                                     <span className={isDark ? 'text-zinc-300' : ''}>{formatPrice(order.total || 0)} ₽</span>
@@ -436,10 +330,10 @@ export const CRMTab = ({
               </div>
             ))}
             
-            {users.filter(u => u.role !== 'admin').length === 0 && (
+            {visibleClients.length === 0 && (
               <div className={`p-8 text-center ${isDark ? 'text-zinc-500' : 'text-zinc-500'}`}>
                 <Users className="w-12 h-12 mx-auto mb-2 opacity-50" />
-                <p>Клиентов пока нет</p>
+                <p>Клиенты не найдены</p>
               </div>
             )}
           </div>
@@ -447,12 +341,20 @@ export const CRMTab = ({
       )}
 
       {/* Analytics */}
-      {activeSubTab === 'analytics' && (
+      {mode === 'analytics' && (
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           className="space-y-6"
         >
+          <select aria-label="Аналитика клиента" className="max-w-full rounded-lg border p-2" defaultValue="" onChange={e => {
+            const selected = clients.find(u => u.id === e.target.value);
+            if (selected && onViewAnalytics) onViewAnalytics({ id: selected.id, name: selected.name || selected.email });
+            e.target.value = '';
+          }}>
+            <option value="">Аналитика по клиенту</option>
+            {clients.map(u => <option key={u.id} value={u.id}>{u.name || u.email}</option>)}
+          </select>
           {/* Period selector */}
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">

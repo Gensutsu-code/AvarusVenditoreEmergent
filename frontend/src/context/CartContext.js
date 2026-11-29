@@ -8,10 +8,13 @@ const CartContext = createContext(null);
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 export const CartProvider = ({ children }) => {
-  const [cart, setCart] = useState({ items: [] });
+  const [storedCart, setCart] = useState({ items: [] });
   const [loading, setLoading] = useState(false);
   const { user } = useAuth();
-  const token = !!user;
+  const token = user ? user.role + ':' + user.id : '';
+  const session = useRef(token);
+  session.current = token;
+  const cart = useMemo(() => storedCart.owner === token ? storedCart : {items:[]}, [storedCart, token]);
   const pendingUpdates = useRef({});
   const debounceTimers = useRef({});
 
@@ -25,18 +28,18 @@ export const CartProvider = ({ children }) => {
       Object.keys(timers).forEach((k) => delete timers[k]);
       Object.keys(pending).forEach((k) => delete pending[k]);
     };
-  }, []);
+  }, [token]);
 
   const fetchCart = useCallback(async () => {
-    if (!token) return;
+    if (!token || session.current !== token) return;
     setLoading(true);
     try {
       const res = await axios.get(`${API}/cart`);
-      setCart(res.data);
+      if (session.current === token) setCart({...res.data,owner:token});
     } catch (err) {
       console.error('Failed to fetch cart', err);
     } finally {
-      setLoading(false);
+      if (session.current === token) setLoading(false);
     }
   }, [token]);
 
@@ -44,7 +47,8 @@ export const CartProvider = ({ children }) => {
     if (user && token) {
       fetchCart();
     } else {
-      setCart({ items: [] });
+      setCart({ items: [],owner:token });
+      setLoading(false);
     }
   }, [user, token, fetchCart]);
 
@@ -89,6 +93,7 @@ export const CartProvider = ({ children }) => {
 
     // Debounced API call (300ms delay)
     debounceTimers.current[productId] = setTimeout(async () => {
+      if (session.current !== token) return;
       const finalQuantity = pendingUpdates.current[productId];
       delete pendingUpdates.current[productId];
       
@@ -100,7 +105,7 @@ export const CartProvider = ({ children }) => {
           // Apply server-recomputed prices (tier/quantity discounts) instantly,
           // but only if the user hasn't queued another change in the meantime.
           if (res?.data?.items && !(productId in pendingUpdates.current)) {
-            setCart(res.data);
+            if (session.current === token) setCart({...res.data,owner:token});
           }
         }
       } catch (err) {
@@ -144,7 +149,7 @@ export const CartProvider = ({ children }) => {
     debounceTimers.current = {};
     pendingUpdates.current = {};
     
-    setCart({ items: [] });
+    setCart({ items: [],owner:token });
     
     try {
       await axios.delete(`${API}/cart`);

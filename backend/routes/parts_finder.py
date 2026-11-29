@@ -7,7 +7,7 @@ import json
 import uuid
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from database import db, get_current_user
 
@@ -95,15 +95,15 @@ def _has_active_sub(until):
 
 
 class FinderQuery(BaseModel):
-    vin: str = ""
-    brand: str = ""
-    model: str = ""
-    year: str = ""
-    engine: str = ""
-    axle: str = ""
-    cross_number: str = ""
-    query: str = ""
-    pay_with: str = ""  # "" | "balance" | "points" (for paid one-time request)
+    vin: str = Field(default="", max_length=160)
+    brand: str = Field(default="", max_length=160)
+    model: str = Field(default="", max_length=160)
+    year: str = Field(default="", max_length=160)
+    engine: str = Field(default="", max_length=160)
+    axle: str = Field(default="", max_length=160)
+    cross_number: str = Field(default="", max_length=160)
+    query: str = Field(default="", max_length=1200)
+    pay_with: str = Field(default="", max_length=16)
 
 
 @router.get("/parts-finder/config")
@@ -220,32 +220,21 @@ async def update_finder_settings(data: dict, user=Depends(get_current_user)):
     return {"success": True, **value}
 
 
-def _keywords(q: FinderQuery):
-    parts = [q.query, q.brand, q.model, q.engine, q.axle, q.cross_number]
-    text = " ".join(p for p in parts if p).strip()
-    toks = [t for t in re.split(r"[\s,;/]+", text) if len(t) >= 2]
-    return toks[:8], text
-
-
 async def _find_candidates(q: FinderQuery, limit=30):
-    toks, _ = _keywords(q)
-    query = {}
-    if q.cross_number:
-        query = {"$or": [
-            {"cross_articles": {"$regex": re.escape(q.cross_number), "$options": "i"}},
-            {"article": {"$regex": re.escape(q.cross_number), "$options": "i"}},
-        ]}
-    elif toks:
-        ors = []
-        for t in toks:
-            rx = {"$regex": re.escape(t), "$options": "i"}
-            ors += [{"name": rx}, {"article": rx}, {"manufacturer": rx},
-                    {"description": rx}, {"cross_articles": rx}]
-        query = {"$or": ors}
-    docs = await db.products.find(query, {"_id": 0}).limit(limit).to_list(limit)
-    if not docs:
-        docs = await db.products.find({}, {"_id": 0}).limit(limit).to_list(limit)
-    return docs
+    ignored = {"на", "для", "нужен", "нужна", "нужны", "нужно", "ищу", "подберите", "мне", "пожалуйста"}
+    fields = ("name", "article", "manufacturer", "description", "cross_articles")
+    words = [word for word in re.findall(r"[а-яёa-z0-9]+", q.query.lower()) if word not in ignored]
+    vehicle_terms = [part.strip() for part in (q.brand, q.model, q.year, q.engine, q.axle) if part.strip()]
+    clauses = []
+    for word in dict.fromkeys(words[:20] + vehicle_terms):
+        rx = {"$regex": re.escape(word), "$options": "i"}
+        clauses.append({"$or": [{field: rx} for field in fields]})
+    if q.cross_number.strip():
+        rx = {"$regex": "^" + re.escape(q.cross_number.strip()) + "$", "$options": "i"}
+        clauses.append({"$or": [{"article": rx}, {"cross_articles": rx}]})
+    if not clauses:
+        return []
+    return await db.products.find({"$and": clauses}, {"_id": 0}).limit(limit).to_list(limit)
 
 
 def _slim(p):
@@ -286,7 +275,10 @@ async def _ai_rank(q: FinderQuery, candidates):
         m = re.search(r"\[.*\]", txt, re.DOTALL)
         if not m:
             return None
-        return json.loads(m.group(0))
+        parsed = json.loads(m.group(0))
+        if not isinstance(parsed, list):
+            return None
+        return [row for row in parsed if isinstance(row, dict) and isinstance(row.get("id"), str)][:8]
     except Exception:
         return None
 
@@ -302,7 +294,7 @@ def _result_card(p, conf=None, reason=None):
 
 @router.post("/parts-finder/search")
 async def finder_search(q: FinderQuery, user=Depends(get_current_user)):
-    if not any([q.vin, q.brand, q.model, q.engine, q.axle, q.cross_number, q.query]):
+    if not any(v.strip() for v in (q.vin, q.brand, q.model, q.year, q.engine, q.axle, q.cross_number, q.query)):
         raise HTTPException(status_code=400, detail="Укажите хотя бы один параметр подбора")
 
     s = await _get_settings()
@@ -342,13 +334,12 @@ async def finder_search(q: FinderQuery, user=Depends(get_current_user)):
                     raise HTTPException(status_code=400, detail="Неверный способ оплаты")
 
     # ---- Search ----
-    catalog_live = bool(s["catalog_enabled"]) and bool(s["api_key"])
     candidates = await _find_candidates(q)
     by_id = {c["id"]: c for c in candidates}
     ranked = await _ai_rank(q, candidates) if s["ai_enabled"] else None
 
     results = []
-    if ranked:
+    if ranked is not None:
         for r in ranked:
             p = by_id.get(r.get("id"))
             if p:
@@ -357,12 +348,15 @@ async def finder_search(q: FinderQuery, user=Depends(get_current_user)):
         for p in candidates[:8]:
             results.append(_result_card(p))
 
-    if catalog_live:
-        mode, note = "catalog", f"Подбор по каталогу «{s['provider']}»."
-    elif ranked is not None:
+    if ranked is not None:
         mode, note = "ai", "Подобрали подходящие варианты из нашего каталога."
     else:
         mode, note = "basic", "Подобрали варианты из нашего каталога."
+
+    note += " Совместимость с техникой и по VIN требует проверки менеджером."
+
+    from routes.products import storefront_products
+    results = await storefront_products(results, user)
 
     # Save to the user's search history
     q_summary = {k: v for k, v in q.dict().items() if v and k != "pay_with"}
