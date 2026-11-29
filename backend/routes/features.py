@@ -207,7 +207,7 @@ async def update_feature_settings(key: str, data: dict, user=Depends(get_current
     await refresh_features(force=True)
     for name, value in data.items():
         default = SETTINGS_DEFAULTS[key].get(name)
-        if default is None or type(value) != type(default):
+        if default is None or type(value) is not type(default):
             raise HTTPException(422, "Проверьте значение параметра")
     ranges = {"search_min_chars": (1, 5), "search_limit": (1, 20), "max_requested_percent": (1, 90)}
     for field, (low, high) in ranges.items():

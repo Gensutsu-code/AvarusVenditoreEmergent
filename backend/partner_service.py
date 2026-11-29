@@ -327,7 +327,7 @@ def earnings(orders, entries, payouts):
     pending=sum(net_benefits(o,True)["amount"]-net_benefits(o)["amount"] for o in orders if o["status"] in ("pending","partially_fulfilled"))
     return dict(available=rub(sum(kopecks(e["amount"]) for e in entries)-reserved), reserved=rub(reserved),paid=rub(paid),
                 pending=rub(pending),points=sum(e.get("points",0) for e in entries),ozon=rub(sum(kopecks(e.get("ozon",0)) for e in entries)),
-                entries=entries,payouts=payouts)
+                entries=entries,payouts=[{k:v for k,v in p.items() if k!="digest"} for p in payouts])
 
 
 def order_funds(orders, entries, payouts):

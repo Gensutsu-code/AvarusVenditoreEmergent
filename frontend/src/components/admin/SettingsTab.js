@@ -10,7 +10,9 @@ import { Label } from '../ui/label';
 import { Button } from '../ui/button';
 
 // Import existing components
-import { TelegramTab, PartnersTab, TermsTab } from './index';
+import TelegramTab from './TelegramTab';
+import PartnersTab from './PartnersTab';
+import TermsTab from './TermsTab';
 import InvoiceSettings from './InvoiceSettings';
 import PartsFinderSettings from './PartsFinderSettings';
 

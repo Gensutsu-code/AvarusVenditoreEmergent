@@ -15,7 +15,7 @@ const sections = [
   ['earnings','Доход и выплаты',Wallet], ['finder','Подбор',Search], ['support','Связь',MessageSquare],
 ];
 const titleFor = { overview:'Кабинет партнёра', catalog:'Каталог и цены', draft:'Новый заказ', orders:'Заказы клиентов', clients:'Клиенты', vehicles:'Гараж клиентов', earnings:'Доход и выплаты', finder:'Подбор запчастей', support:'Связь с менеджером' };
-const statusTitle = { draft:'Черновик', new:'Новый', pending:'Ожидает обработки', processing:'В работе', completed:'Выполнен', delivered:'Доставлен', paid:'Оплачен', confirmed:'Подтверждён', cancelled:'Отменён', partially_fulfilled:'Выполнен частично' };
+const statusTitle = { draft:'Черновик', new:'Новый', pending:'Ожидает обработки', processing:'В работе', completed:'Выполнен', delivered:'Доставлен', paid:'Оплачен', confirmed:'Подтверждён', cancelled:'Отменён', partially_fulfilled:'Выполнен частично', partially_returned:'Частичный возврат', returned:'Возвращён' };
 
 function Overview({ data, navigate }) {
   const {profile,earnings,orders,clients,vehicles,products} = data;

@@ -4,7 +4,8 @@ import { Megaphone, FileText, Mail } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 // Import existing components
-import { PromoTab, NotificationsTab } from './index';
+import PromoTab from './PromoTab';
+import NotificationsTab from './NotificationsTab';
 import NewsTab from './NewsTab';
 
 // Sub-tab component for Marketing section (Promo + News + Newsletters)

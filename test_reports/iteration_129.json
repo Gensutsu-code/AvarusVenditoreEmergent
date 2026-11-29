@@ -1,0 +1,82 @@
+{
+  "summary": "v22 acceptance on PREVIEW (DB truckparts_v22_preview, OUTBOUND_SANDBOX=true). Checked all 4 cabinets in the browser at 1355px, plus 390px and 360px for the header and manager, and ran targeted API tests (/app/backend/tests/test_v22_partner_preview.py, 11 tests, all passed). FOUND AND FIXED A CRITICAL BUG: /admin (Панель управления) and /admin/features crashed on direct load with 'Cannot access __WEBPACK_DEFAULT_EXPORT__ before initialization'. The cause was a circular import: SettingsTab.js imported from './index' and index.js re-exports SettingsTab. MarketingTab.js had the same pattern. After the fix both pages load. Result: 24 PASS, 3 FAIL (C01 field width, C04 banner colour, C05 illustrations), 3 partial or NEEDS-OWNER-CHECK.",
+  "acceptance_results": {
+    "C01": "FAIL (minor). Header order matches the spec and fits one row at 1355 (scrollWidth 1355, height 65). The search field on /catalog is 122px instead of 165px, because 'Регион и склады' is wider than 'Москва'. On /parts it is about 165px, so the header layout differs between pages. Guest sees logo + Войти. At 390/360 the header wraps to 3 rows with no overflow.",
+    "C02": "PASS. Menu items: Личный кабинет, Заказы, Корзина, Избранное, Уведомления (50), Отсрочка 37 400 ₽, Выйти. Enter opens the menu. Esc closes it and returns focus. An outside click closes it. Balance opens /account. Note: no role=menu and no arrow-key navigation.",
+    "C03": "PASS / NEEDS-OWNER-CHECK. Animated AvoptBrand (data-avopt-phase=intro) at 165x48. Footer uses the static avopt-static-mark.webp. Favicon .ico/.svg/apple-touch-icon present. Motion not compared frame-by-frame with the demo.",
+    "C04": "FAIL. Banner text ('Новости AVOPT', text, 'Подробнее →', close) is correct and the old discount strip is gone. The background is bright green with black text, not light mint with dark-green text. RCA: HeaderPromoBanner.js uses the bg_color setting from /api/promo-banner, and the stored value overrides the #e8f7f0 mint default.",
+    "C05": "FAIL / NEEDS-OWNER-CHECK. /catalog shows only 2 sections ('Популярные товары' carousel + 'Категории'), not three carousels; the new and discount carousels are probably hidden because they have no data. The DB has 7 products and 11 categories with junk names (hjg, mbn, mmmm…). lib/categoryArtwork.json is keyed by demo category IDs/slugs and matches none of them, so none of the 16 /catalog-category-art illustrations are shown.",
+    "C06": "PASS. /parts has one query field and a collapsible 'Машина, VIN и дополнительные параметры'. /parts-finder -> /parts?mode=params and /assistant -> /parts?mode=ai. The finder is paid (100 ₽ / 200 баллов), so the paid search result was not run.",
+    "C07": "PASS. A double-click sent exactly 1 POST and the UI shows 'Передано менеджеру'. A repeated POST with the same key returns the same message id. The manager sees the request with its query and VIN. Photo upload not tested.",
+    "A01": "PASS. No left sidebar. Header links: Заказы, Склад, CRM, Уведомления и связь, Панель управления, Поиск Ctrl K, Рабочие списки, notifications.",
+    "A02": "PASS. Tabs: Заказы, Оплата заказов, Отгрузки, Возвраты и гарантия, Документы. An expanded order shows linked Оплата / Резерв на складе / Накладная. Search and page are kept in the URL (?q=…&page=2) and survive reload. Orders open inline, so Back-from-detail does not apply.",
+    "A03": "PASS (tabs only): Остатки, Приёмки, Перемещения и списания, Инвентаризация, История движений, Склады и регионы.",
+    "A04": "PASS (tabs only): Клиенты, Настройки клиентов, Корзины клиентов, Отсрочка и долги, Баланс и пополнения, Вознаграждения клиентов.",
+    "A05": "PASS (tabs only): Уведомления, Чаты, Запросы цены и скидки, Товары под заказ, Рассылки, Каналы и автоуведомления.",
+    "A06": "PASS after my fix (it crashed before). Tabs: Обзор, Аналитика, Каталог и цены, Оплата и условия, Контент, Администрирование.",
+    "A07": "PASS after my fix. /admin/features has 7 groups: Клиенты и сотрудники, Каталог, склад и доставка, Цены и лояльность, Заказы и оплата, Клиентские сервисы и связь, Витрина и содержание сайта, Администрирование.",
+    "A08": "PARTIAL. Work queues show Все 484, Заказы 413, Чаты 13, Возвраты 26, Товар под заказ 28, Скидки на корзину 1, Призы 3, each with waiting time and owner. 'Открыть заказ' opens /admin/orders?orderId=<same id>. No queue shown for price requests, deferral, terms change, payouts or low stock (maybe empty). The queue takes about 5-9s to load.",
+    "A09": "PASS. Ctrl+K opens the search. Search by article (E82KPD36) and by order id works. Phone search (workspace/clients) and VIN search (workspace/vehicles, non-deleted VIN) work via API. Work list create, pin and reopen in a new session persist, then unpin/delete worked. Manager gets 403.",
+    "A10": "PASS. The preview dialog shows Было/Станет and the audience. 'Вернуться к настройкам' keeps the old value. Applying off then on (Корзины клиентов, restored to ON) wrote 2 history rows with 'Администратор' and the time.",
+    "A11": "PASS. A header zero-result search 'zzqxwv' sent search-miss with label 'Прочие запросы' (raw text not stored). The report shows header=1. Period and source parameters are present.",
+    "A12": "PASS. The club panel (/admin?sub=terms&view=loyalty&detail=club) has tabs Условия клуба / Доступ клиентов / Заказы / Вывод средств / История начислений, with a rate preview of 10 000 + 2 000 -> 12 000, share 1 000, cashback 1 000. Revoke and restore worked via API.",
+    "M01": "PASS. Tabs Сегодня, Статистика, Мои клиенты, Заказы клиентов, Товары и новый заказ, Чаты с клиентами, Задачи (+ Витрина). Deep links ?tab=… are active. No overflow at 390px. /admin and /partner redirect to /manager.",
+    "M02": "PASS. The unread-chat card on Сегодня opens ?tab=chats&chat=<id> with handoff context (VIN). Another manager's client stats and chat return 404. /api/partner/* and /api/admin/partner/* return 403.",
+    "P01": "PASS. part-test.client opens /partner. Plain login opens the shop (partner API 403). part-user@demo.com is rejected. After revoke, an already-open partner tab gets 401 and is sent to /login, and part- login fails. Re-enabled afterwards (partner_enabled=true, reward_system=cashback for both).",
+    "P02": "PASS. Sections: Обзор, Каталог и цены, Новый заказ, Заказы, Клиенты, Гараж, Доход и выплаты, Подбор, Связь. Survives reload. Partner 2 gets 404 on partner 1's order and statement.",
+    "P03": "PASS (API). Product 1440 + fixed 500 -> final 1940, income 250, cashback 144. The quote matches. user@demo's price did not change. In a real order, 2 x (630 + 500): line price 1130 in both the order and the invoice.",
+    "P04": "PARTIAL. Options Кэшбэк / Сертификаты Ozon / Бонусные баллы are present. Rejection without status and Ozon issuance were not tested.",
+    "P05": "PASS. partner_service.unit_terms(base 10000, markup 2000): final 12000, share 1000, cashback 1000 (total 2000). Points: share 1000. Zero markup: share 0. No 10 000 ₽ product exists (7 products, max 1440), so a real order was checked instead: base 1260, markup 1000 -> share 500 + cashback 126 = 626 accrued. Returning 1 of 2 gave -313 (-250 / -63).",
+    "P06": "PASS. The same payout request_id sent twice gave one payout. available 313 -> 213 and reserved 0 -> 100. Admin reject returned it to available 313 / reserved 0.",
+    "P07": "PASS. The statement shows base, markup, 50% share, cashback, accrued, adjustments, reserved, paid, balance and the operations history.",
+    "P08": "PASS. The preview shows base / old / new / income per article and prices stay the same before confirm. An empty list gives 422. A stale preview token gives 409. Repeating apply with the same request_id is idempotent. Reverted.",
+    "P09": "PASS (API scan for markup_amount / partner_income / markup_rule / base_reward / markup_share_percent): nothing in public /api/products, normal-account /auth/me, /products/{id}, /orders, manager clients/orders/conversations, or the partner invoice. NEEDS-OWNER-CHECK: the manager sees the partner order at final price 1130 (includes markup) with commission 186.2, which may be calculated on the marked-up price."
+  },
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/partner/orders (place)", "issue": "order_number equals the UUID, so the UI and invoice show '7caa783d-44f6-…' instead of a short number."},
+      {"endpoint": "/api/partner/earnings", "issue": "The payouts[] array exposes the internal 'digest' field (payout request_id hash)."},
+      {"endpoint": "/api/auth/me in partner_mode", "issue": "Returns 403, so mounted shop contexts log 'Failed to fetch cart 403' console errors on /partner."},
+      {"endpoint": "/api/manager/orders", "issue": "Shows partner orders at final price (incl. partner markup) and calculates manager commission on it. Confirm this is intended."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "AdminControlHub / AdminFeaturesPage", "issue": "Runtime crash 'Cannot access __WEBPACK_DEFAULT_EXPORT__ before initialization' caused by a circular import SettingsTab.js <-> components/admin/index.js. FIXED by importing TelegramTab/PartnersTab/TermsTab directly (same fix in MarketingTab.js).", "selector": "/admin, /admin/features", "priority": "CRITICAL (fixed)"},
+      {"component": "HeaderPromoBanner", "issue": "Not mint: the stored bg_color (green) overrides the v22 mint style (C04).", "selector": "[data-testid=promo-banner]", "priority": "HIGH"},
+      {"component": "CatalogPage categories", "issue": "categoryArtwork.json keys do not match any real category id, so none of the 16 illustrations render (C05).", "selector": "[data-testid=catalog-category-grid]", "priority": "HIGH"},
+      {"component": "Header search", "issue": "122px on /catalog vs 165px spec. Header width and layout differ between /catalog and /parts.", "selector": "[data-testid=header] [data-testid=search-input]", "priority": "MEDIUM"},
+      {"component": "Partner overview", "issue": "Raw status 'partially_returned' in the 'Последние заказы' table (the Orders tab localises it correctly).", "selector": "/partner?tab=overview", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Partner Доход и выплаты", "issues": ["Native browser date inputs (mm/dd/yyyy, English) instead of the shadcn calendar", "Native <select> for order and loyalty program"]},
+      {"screen": "Manager / Admin header", "issues": ["Plain-text 'AVOPT.STORE' logo instead of the brand mark (check against the demo)"]},
+      {"screen": "Catalog", "issues": ["Duplicate data-testid='search-input' (header + page)", "Category tile shows an unrelated image (helmeted face) from production category data"]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_v22_partner_preview.py", "/app/test_reports/pytest/v22_partner.xml"],
+  "action_items": [
+    "C04: set the promo banner bg_color to #e8f7f0 (or ignore legacy bg_color for the v22 style). This is an owner decision because it changes a live setting.",
+    "C05: map categoryArtwork.json to the real category IDs (or by name/slug) and confirm which carousels should show when there are no new or discounted items.",
+    "C01: make the header search 165px at 1355 on every page; it is 122px on /catalog.",
+    "Use a readable order_number for partner orders, remove 'digest' from /api/partner/earnings payouts, and localise 'partially_returned' on the partner overview.",
+    "Stop shop components (cart) from calling APIs in partner_mode, to remove the 403 console errors.",
+    "Confirm whether manager commission on partner orders should use the base price rather than the marked-up price.",
+    "Replace native date inputs with the shadcn Calendar in the partner earnings statement filter.",
+    "Keep my fix in SettingsTab.js / MarketingTab.js (circular imports)."
+  ],
+  "critical_code_review_comments": [
+    "components/admin/index.js barrel + child modules importing from './index' caused TDZ crashes under React Refresh. Do not import from the barrel inside the admin folder.",
+    "lib/adminWorkSearch.js uses process.env.REACT_APP_BACKEND_URL || '' (fallback default).",
+    "admin_workspace_v22 vehicles: garage selector {'deleted_at': None} is correct, but 118 of 119 VIN vehicles in the DB are soft-deleted, so VIN search will mostly be empty on real data."
+  ],
+  "updated_files": ["/app/frontend/src/components/admin/SettingsTab.js", "/app/frontend/src/components/admin/MarketingTab.js", "/app/backend/tests/test_v22_partner_preview.py"],
+  "success_rate": {"backend": "100% (11/11 targeted API tests)", "frontend": "80% (24 of 30 criteria PASS; 3 FAIL, 3 partial/owner-check)"},
+  "seed_data_creation": "PREVIEW only. Left on purpose (financial ledger, deleting it would break integrity): partner order 7caa783d-44f6-4d38-a26b-71fc79922fbe for test.client (completed, 1 of 2 returned, payout ff469dfe… rejected). Partner 1 private balance is now 313 ₽. 2 settings-history rows for 'Корзины клиентов' (value restored to ON). Deleted by id: search_demand_event 5852c7be…, chat messages 98c2b226… and 71b0684b…. All partner markups reverted (0 custom products). Both partners partner_enabled=true, reward_system=cashback.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Admin auth: python /app/backend/tests/make_admin_token.py, then set cookie access_token. The finder is paid (100 ₽). user@demo's manager is 'Демо Менеджер'; test.client's is test.manager. To check handoff in the manager UI, post the handoff as test.client. Run test_v22_partner_preview.py with -p no:xdist -o addopts=''. TestOrderFlow creates a real partner order each run. Not tested: photos in the handoff, Ozon certificate, rejecting the reward without status, concurrent payouts, 'Подробнее' animation, A03-A05 contents beyond tabs, the full 1355/390 full-page screenshot set for every panel.",
+  "rca of the issue": "Admin crash: SettingsTab.js line 13 'import { TelegramTab, PartnersTab, TermsTab } from './index''. index.js re-exports SettingsTab, so when AdminControlHub loads SettingsTab first, index.js runs during SettingsTab's initialization. registerExportsForReactRefresh then reads the SettingsTab getter, and the default export is not initialized yet (TDZ). The v22 change added named exports to SettingsTab, which made AdminControlHub import it directly and exposed the cycle. Fix: import the three tabs from their own files."
+}
