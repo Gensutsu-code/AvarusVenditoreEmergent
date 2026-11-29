@@ -486,81 +486,26 @@ async def finder(body:dict,user=Depends(club)):
     member=await ps.get_member(user["id"])
     rows={p["id"]:p for p in await catalog_rows(user,member,ids)}
     results=[rows[pid] for pid in ids if pid in rows]
-    return {"results":results,"count":len(results),"note":"Совместимость по VIN уточните у менеджера."}
+    return {"results":results,"count":len(results),"note":"Совместимость по VIN уточните у администрации AVOPT."}
 
 
-async def assigned(user,session=None):
-    uid=user.get("manager_id")
-    return (await db.users.find_one({"id":uid,"role":"manager","blocked":{"$ne":True},"deleted_at":None},{"_id":0,"id":1,"name":1},session=session)) if uid else None
+PARTNER_SUPPORT={"name":"Администрация AVOPT"}
 
 
-async def manager(user=Depends(get_current_user)):
-    ps.require(user.get("role")=="manager" and not user.get("partner_mode"),"Доступно менеджеру",403)
-    return user
-
-
-async def thread_messages(key,session=None):
-    return await db.partner_messages.find({"thread_id":key},{"_id":0,"thread_id":0},session=session).sort([("created_at",1),("id",1)]).to_list(None)
-
-
-async def post_message(key,owner,mid,sender,value,session):
-    text=ps.text_value(value or "",4000)
-    ps.require(text,"Введите сообщение")
-    row=dict(id=str(uuid4()),sender_type=sender,text=text,created_at=ps.now())
-    update={"$set":{"last_text":text,"updated_at":row["created_at"]},"$setOnInsert":{"id":key,"partner_id":owner,"manager_id":mid}}
-    if sender=="user":
-        update["$inc"]={"unread":1}
-    else:
-        update["$set"]["unread"]=0
-    await db.partner_threads.update_one({"_id":key},update,upsert=True,session=session)
-    await db.partner_messages.insert_one({"_id":row["id"],"thread_id":key,**row},session=session)
-    return row
+def support_owner(user):
+    return "partner:"+user["id"]
 
 
 @router.get("/partner/support")
 async def support(user=Depends(club)):
-    mid=await assigned(user)
-    key=ps.fingerprint([user["id"],mid["id"]]) if mid else None
-    return {"manager":{"name":mid.get("name","")} if mid else None,"messages":await thread_messages(key) if key else []}
+    chat=await db.chats.find_one({"user_id":support_owner(user)},{"id":1})
+    rows=await db.chat_messages.find({"chat_id":chat["id"]},{"_id":0,"id":1,"text":1,"sender_type":1,"created_at":1}).sort("created_at",1).to_list(500) if chat else []
+    return {"manager":PARTNER_SUPPORT,"messages":rows}
 
 
 @router.post("/partner/support")
 async def send_support(body:dict,user=Depends(club)):
-    async def write(s):
-        owner=await db.users.find_one({"id":user["id"],"blocked":{"$ne":True}},{"manager_id":1},session=s) or {}
-        mid=await assigned(owner,s)
-        ps.require(mid,"Обратитесь к администратору для назначения менеджера",409)
-        key=ps.fingerprint([user["id"],mid["id"]])
-        return await post_message(key,user["id"],mid["id"],"user",body.get("text"),s)
-    return await ps.atomic(write)
-
-
-async def manager_thread(key,user,session=None):
-    t=await db.partner_threads.find_one({"_id":key,"manager_id":user["id"]},{"_id":0},session=session)
-    ps.require(t and await db.users.find_one({"id":t["partner_id"],"role":"user","manager_id":user["id"],"blocked":{"$ne":True}},{"_id":1},session=session),
-               "Диалог не найден",404)
-    return t
-
-
-@router.get("/manager/conversations")
-async def conversations(user=Depends(manager)):
-    clients={r["id"]:r.get("name") or "Клиент" async for r in db.users.find({"role":"user","manager_id":user["id"],"blocked":{"$ne":True}},{"id":1,"name":1})}
-    return [{"id":r["id"],"user_name":clients[r["partner_id"]],"last_text":r["last_text"],"updated_at":r["updated_at"],"unread":r.get("unread",0)}
-            async for r in db.partner_threads.find({"manager_id":user["id"],"partner_id":{"$in":list(clients)}}).sort("updated_at",-1)]
-
-
-@router.get("/manager/conversations/{key}/messages")
-async def messages(key:str,user=Depends(manager)):
-    async def read(s):
-        await manager_thread(key,user,s)
-        await db.partner_threads.update_one({"_id":key,"manager_id":user["id"]},{"$set":{"unread":0}},session=s)
-        return await thread_messages(key,s)
-    return await ps.atomic(read)
-
-
-@router.post("/manager/conversations/{key}/send")
-async def reply(key:str,body:dict,user=Depends(manager)):
-    async def write(s):
-        t=await manager_thread(key,user,s)
-        return await post_message(key,t["partner_id"],user["id"],"manager",body.get("text"),s)
-    return await ps.atomic(write)
+    from routes.chat import _post_client_message
+    text=ps.text_value(body.get("text") or "",4000)
+    ps.require(text,"Введите сообщение")
+    return await _post_client_message(support_owner(user),"Партнёр: "+(user.get("name") or user.get("email") or ""),user.get("email",""),text)

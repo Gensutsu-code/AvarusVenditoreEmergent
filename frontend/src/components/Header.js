@@ -224,7 +224,7 @@ export const Header = () => {
           <AvoptBrand width={220} routeKey={location.key}/>
         </Link>
         {user ? <>
-          <SearchDropdown compact headerSearch placeholder="Поиск детали" className="w-[140px] min-w-0 lg:w-[150px] xl:w-[165px]"/>
+          <SearchDropdown compact headerSearch placeholder="Поиск детали" className="w-[140px] min-w-0 lg:w-[150px] xl:w-[165px] xl:shrink-0"/>
             <Link to="/catalog" className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-teal-700 to-emerald-600 px-3 text-sm font-bold text-white shadow-sm hover:from-teal-800 sm:px-5"><Search size={18}/>Каталог</Link>
             <RegionWarehouses/>
             {showPartsHub && <Link to="/parts" className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-teal-50 px-2 text-sm font-semibold text-teal-800 hover:bg-teal-100 sm:px-3"><AiIcon size={16}/>Подбор</Link>}

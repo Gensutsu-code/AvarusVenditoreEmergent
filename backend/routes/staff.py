@@ -639,7 +639,7 @@ async def manager_orders(user=Depends(get_current_user)):
     """Orders of the manager's current clients plus orders already counted for him."""
     _manager(user)
     clients = {c["id"]: c for c in await db.users.find({"manager_id": user["id"], "role": "user"}, {"_id": 0, "id": 1, "name": 1, "email": 1}).to_list(2000)}
-    orders = await db.orders.find({"$or": [{"manager_id": user["id"]}, {"user_id": {"$in": list(clients)}}]}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    orders = await db.orders.find({"$or": [{"manager_id": user["id"]}, {"user_id": {"$in": list(clients)}}], "partner_order": {"$ne": True}, "id": {"$nin": await db.partner_order_snapshots.distinct("_id")}}, {"_id": 0}).sort("created_at", -1).to_list(1000)
     from database import manager_commission_percent
     cost_map, fallback = await _cost_maps(orders)
     cur_pct = await manager_commission_percent(user["id"]) or 0

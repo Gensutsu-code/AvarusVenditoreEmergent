@@ -16,15 +16,6 @@ function readDismissedAt() {
   }
 }
 
-function getTextColor(background) {
-  const channels = background.slice(1).match(/../g).map(hex => {
-    const value = parseInt(hex, 16) / 255;
-    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
-  });
-  const [red, green, blue] = channels;
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.179 ? '#000000' : '#ffffff';
-}
-
 export function HeaderPromoBanner() {
   const [banner, setBanner] = useState(null);
   const [dismissedAt, setDismissedAt] = useState(readDismissedAt);
@@ -90,10 +81,9 @@ export function HeaderPromoBanner() {
   };
 
   const visible = Boolean(banner?.enabled && banner.text?.trim() && !isHidden);
-  const color = /^#[\da-f]{6}$/i.test(banner?.bg_color) ? banner.bg_color : '#e8f7f0';
-  const mint = color.toLowerCase() === '#e8f7f0';
-  const textColor = mint ? '#173b32' : getTextColor(color);
-  const accent = mint ? '#08775f' : textColor;
+  const color = '#e8f7f0';
+  const textColor = '#173b32';
+  const accent = '#08775f';
   const height = Math.max(30, Number(banner?.height) || 40);
   const image = banner?.image && (
     <img src={banner.image} alt="" className="max-w-20 shrink-0 object-contain sm:max-w-32" style={{ maxHeight: height - 8 }} />

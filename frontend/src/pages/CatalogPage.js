@@ -27,7 +27,7 @@ import { useRegion } from '../context/RegionContext';
 import { PromoCountdown } from '../components/PromoCountdown';
 import DiscountPromoBanner from '../components/DiscountPromoBanner';
 import NewProductsBanner from '../components/NewProductsBanner';
-import categoryArtwork from '../lib/categoryArtwork.json';
+import { artworkFor } from '../lib/categoryArt';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
@@ -1119,7 +1119,7 @@ export default function CatalogPage() {
                     style={{ gridTemplateColumns: `repeat(${effectiveColumns}, minmax(0, 1fr))` }}
                   >
                     {categories.map((category) => {
-                      const imageUrl = categoryArtwork[category.id] || category.image_url;
+                      const imageUrl = artworkFor(category);
                       return (
                         <motion.button
                           key={category.id}

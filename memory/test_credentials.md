@@ -41,7 +41,7 @@ The owner sets this password himself. Tests that need this very account (its bou
 - Balance top-up never credits by itself: an admin must confirm the request in admin -> payments -> «Предоплата».
 
 ## v22 Preview (test DB truckparts_v22_preview, Nov 2026)
-- Preview backend uses DB_NAME=truckparts_v22_preview (clone of truckparts) and OUTBOUND_SANDBOX=true (Telegram/Resend blocked). Revert both before publishing.
+- Preview reverted to DB_NAME=truckparts after publish. Test clone truckparts_v22_preview still exists (switch DB_NAME + OUTBOUND_SANDBOX=true to use it). Partner accounts below are enabled ONLY in the clone.
 - Partner 1: login `part-test.client@avarus.ru` / `TestClient_Pw_9x` -> /partner ; same email without prefix -> normal shop.
 - Partner 2 (isolation): `part-0x0errorr@gmail.com` / `admin123`
 - Client without club: user@demo.com / demo123

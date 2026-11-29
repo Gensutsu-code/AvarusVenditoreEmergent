@@ -44,7 +44,7 @@ export const CartProvider = ({ children }) => {
   }, [token]);
 
   useEffect(() => {
-    if (user && token) {
+    if (user && token && user.role !== 'partner') {
       fetchCart();
     } else {
       setCart({ items: [],owner:token });

@@ -10,7 +10,7 @@ export const IndividualPriceProvider = ({ children }) => {
   const [prices, setPrices] = useState({});
 
   const refresh = useCallback(async () => {
-    if (!user) { setPrices({}); return; }
+    if (!user || user.role === 'partner') { setPrices({}); return; }
     try {
       const r = await axios.get(`${API}/products/my-individual-prices`);
       setPrices(r.data.prices || {});

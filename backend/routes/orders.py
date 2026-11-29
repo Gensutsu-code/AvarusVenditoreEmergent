@@ -982,9 +982,10 @@ async def _create_order(data, user, cart, private_context=None, clear_cart_after
             "cashback_used": cashback_used,
             "reward_points": int(reward_points),
             "region": user.get("region", "") or "",
-            "manager_id": user.get("manager_id"),
+            "manager_id": None if private_context else user.get("manager_id"),
+            "partner_order": bool(private_context),
             "vehicle_id": vehicle_id,
-            "manager_commission_percent": await manager_commission_percent(user.get("manager_id")),
+            "manager_commission_percent": None if private_context else await manager_commission_percent(user.get("manager_id")),
             "created_at": datetime.now(timezone.utc).isoformat()
         }
     

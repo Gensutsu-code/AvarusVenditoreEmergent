@@ -70,16 +70,16 @@ export function PartnerSupport() {
     catch (err) { setError(err.message); } finally { setBusy(false); }
   }
   return <section className="pw-card pw-chat">
-    <div className="pw-chat-top"><div className="pw-chat-person"><span className="pw-iconbox"><MessageSquare size={20}/></span><div><h2>{data?.manager?.name || 'Чат с менеджером'}</h2>{data?.manager?.name && <p className="pw-muted">Ваш менеджер AVOPT</p>}</div></div>
+    <div className="pw-chat-top"><div className="pw-chat-person"><span className="pw-iconbox"><MessageSquare size={20}/></span><div><h2>{data?.manager?.name || 'Связь с AVOPT'}</h2>{data?.manager?.name && <p className="pw-muted">Администрация магазина</p>}</div></div>
       <button type="button" className="pw-icon" aria-label="Обновить переписку" onClick={() => setRefresh(n=>n+1)}><RefreshCw size={16}/></button>
     </div>
     {error && <p className="pw-error" role="alert">{error}</p>}
     <div className="pw-chat-list" ref={list} aria-live="polite">
       {!data && !error && <p className="pw-muted">Загрузка переписки…</p>}
-      {data && !data.manager && <p className="pw-quiet">Менеджер пока не назначен.</p>}
-      {data?.manager && !data.messages?.length && <p className="pw-quiet">Здесь появится переписка с вашим менеджером.</p>}
+      {data && !data.manager && <p className="pw-quiet">Чат временно недоступен.</p>}
+      {data?.manager && !data.messages?.length && <p className="pw-quiet">Здесь появится переписка с администрацией AVOPT.</p>}
       {(data?.messages || []).map(m => <div key={m.id} className={'pw-bubble ' + (['partner','user','customer','client'].includes(m.sender_type) ? 'pw-bubble-own' : '')}><p>{m.text}</p><small>{shortDate(m.created_at)} · {new Date(m.created_at).toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}</small></div>)}
     </div>
-    <form onSubmit={send} className="pw-chat-compose"><input aria-label="Текст сообщения" value={message} maxLength={4000} onChange={e => setMessage(e.target.value)} placeholder="Сообщение менеджеру"/><button className="pw-button" disabled={busy || !message.trim() || !data?.manager}>Отправить</button></form>
+    <form onSubmit={send} className="pw-chat-compose"><input aria-label="Текст сообщения" value={message} maxLength={4000} onChange={e => setMessage(e.target.value)} placeholder="Сообщение администрации"/><button className="pw-button" disabled={busy || !message.trim() || !data?.manager}>Отправить</button></form>
   </section>;
 }

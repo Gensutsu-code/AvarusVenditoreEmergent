@@ -438,3 +438,9 @@ Owner reported the admin panel was very slow to load. Root cause: `GET /api/admi
 - BEFORE PUBLISH: set DB_NAME back to `truckparts`, remove OUTBOUND_SANDBOX, owner confirmation required.
 - Package QA: isolated_backend 30/30, admin_workspace PASS, finance_regression OK, rules tests 3/3, preview smoke 33/33 API. Testing agent iteration_129: 24/30 PASS; fixed circular import crash (/admin, /admin/features), removed payout `digest` from /api/partner/earnings, localized partially_returned.
 - Open: C04 banner colour (stored bg_color overrides mint), C05 category art not mapped to real categories, C01 search width 122px on /catalog, manager commission on partner markup (owner decision), 403 cart calls in partner mode, native date inputs in partner earnings.
+
+## 2026-11-29 · v22 finishing pass + publish
+- Partners have NO managers (owner decision): partner orders get manager_id=None, partner_order=True, excluded from /api/manager/orders and commission; partner "Связь" now goes to admin chat (/admin/chats, chat user_id "partner:<uid>"); manager partner-conversation endpoints removed.
+- Promo banner always mint (#e8f7f0 / #173b32); category art mapped by id/slug/name keywords (lib/categoryArt.js); header search fixed 165px at xl; cart/individual-price contexts skip API calls in partner session.
+- Preview env reverted: DB_NAME="truckparts", OUTBOUND_SANDBOX removed (outbound_guard.py inert unless set). Test DB truckparts_v22_preview kept on Atlas for future checks.
+- Open: native date inputs in partner earnings; real category names needed for illustrations (current categories are test names).
