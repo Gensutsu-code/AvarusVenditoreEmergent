@@ -9,22 +9,21 @@ import { legacyAdminDestination } from '../lib/adminRedirects';
 import { OrderReturnLink } from '../components/admin/OrderConnections';
 import './AdminWorkspace.css';
 
-const modules = {
-  '/admin': lazy(() => import('./AdminControlHub')),
-  '/admin/orders': lazy(() => import('./AdminOrdersHub')),
-  '/admin/crm': lazy(() => import('./AdminCRMHub')),
-  '/admin/communications': lazy(() => import('./AdminCommunicationsHub')),
-  '/admin/warehouse': lazy(() => import('./AdminWarehousePage')),
-};
+import { ADMIN_MODULES as modules } from './adminModules';
+import { useMobileLayout, setDesktopPreferred } from '../hooks/useMobileLayout';
+
+const MobileAdmin = lazy(() => import('../components/admin-mobile/MobileAdmin'));
 
 export default function AdminWorkspace() {
   const { user, loading } = useAuth();
   const { isEnabled, loaded } = useFeatures();
   const location = useLocation();
+  const { mobile, device } = useMobileLayout();
   if (loading || !loaded) return null;
   if (user?.role !== 'admin') return <Navigate to={user ? '/' : '/login'} replace />;
   const redirect = legacyAdminDestination(location);
   if (redirect) return <Navigate replace to={redirect} />;
+  if (mobile) return <Suspense fallback={null}><MobileAdmin /></Suspense>;
   const path = location.pathname.replace(/\/$/, '');
   const panel = ADMIN_GROUPS.find(group => group.to === path);
   if (!panel) return <Navigate to="/admin" replace />;
@@ -40,6 +39,7 @@ export default function AdminWorkspace() {
   return <section className="av-admin-workspace">
     <header className="av-panel-head">
       <div className="av-panel-heading"><span className="av-panel-icon"><Icon size={23}/></span><h1>{panel.label}</h1></div>
+      {device && <button type="button" className="av-feature-link" onClick={() => setDesktopPreferred(false)} data-testid="admin-mobile-version-btn">Мобильная версия</button>}
       {path === '/admin' && <Link className="av-feature-link" to="/admin/features"><SlidersHorizontal size={16}/>Функционал сайта</Link>}
     </header>
     <OrderReturnLink />

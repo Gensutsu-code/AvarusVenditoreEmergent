@@ -37,6 +37,7 @@ import CreditPage from "./pages/CreditPage";
 import ContactPage from "./pages/ContactPage";
 import GaragePage from "./pages/GaragePage";
 import PartsHubPage from "./pages/PartsHubPage";
+import { useMobileLayout } from "./hooks/useMobileLayout";
 
 
 // Staff cabinets are downloaded only by staff
@@ -78,7 +79,9 @@ function AppContent() {
   const { user, loading } = useAuth();
   const { isDark } = useTheme();
   const isAdmin = user?.role === 'admin';
+  const { mobile: mobileLayout } = useMobileLayout();
   const location = useLocation();
+  const mobileAdmin = isAdmin && mobileLayout && location.pathname.startsWith('/admin') && !location.pathname.startsWith('/admin/features');
   const { isOn, blockedFeature, loaded: featuresLoaded } = useFeatures();
   const [maintenance, setMaintenance] = useState({ enabled: false, message: '', pages: {} });
   const [maintenanceChecked, setMaintenanceChecked] = useState(false);
@@ -149,7 +152,7 @@ function AppContent() {
   return (
     <div className={`min-h-screen flex flex-col ${isDark ? 'bg-zinc-950' : 'bg-gradient-to-br from-cyan-50 via-pink-50 to-cyan-50'}`}>
       {!isAdmin && !isManager && !isGuestHome && location.pathname !== '/contact' && isOn('promo_banner') && <HeaderPromoBanner />}
-      <Header />
+      {!mobileAdmin && <Header />}
       <main className="flex-1 md:flex">
         <div className="flex-1 min-w-0">
         {isPageDown ? (
@@ -179,6 +182,7 @@ function AppContent() {
           <Route path="/account" element={<AccountPage />} />
           <Route path="/admin" element={<AdminWorkspace />} />
           <Route path="/admin/profile" element={<AdminWorkspace />} />
+          <Route path="/admin/more" element={<AdminWorkspace />} />
           <Route path="/admin/orders" element={<AdminWorkspace />} />
           <Route path="/admin/chats" element={<AdminWorkspace />} />
           <Route path="/admin/carts" element={<AdminWorkspace />} />

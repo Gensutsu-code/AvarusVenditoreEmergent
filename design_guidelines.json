@@ -1,97 +1,330 @@
 {
-  "project_context": "SaaS Loyalty/Bonus Rewards Dashboard (B2B/B2C). Re-designing the BonusPage.js with premium aesthetics, removing the generic 'Бонусная программа' top pill, and adding sophisticated features like an out-of-stock label and a variant selection modal with live points total.",
-  "typography": {
-    "headings": "Manrope or Work Sans (Must not use Inter for headings). Apply `tracking-tight` or `tracking-tighter`.",
-    "body": "IBM Plex Sans, Figtree, or clean sans-serif.",
-    "hierarchy": {
-      "H1_Balance": "text-5xl sm:text-6xl font-black tracking-tighter",
-      "H2_Section": "text-2xl sm:text-3xl font-bold tracking-tight",
-      "H3_Card": "text-xl font-bold",
-      "Body": "text-base leading-relaxed text-slate-600 dark:text-zinc-400",
-      "Overline": "text-xs font-bold uppercase tracking-[0.2em]"
+  "project_name": "AVOPT.STORE - Mobile Admin Cabinet (Phase 1)",
+  "app_type": "mobile_web_app",
+  "target_audience": "Store Administrators, Operations Managers, Dispatchers on smartphones & tablets",
+  "design_philosophy": {
+    "core_premise": "Not desktop adapted down, but an authentic native-feeling mobile app shell built on React + Tailwind + shadcn with bottom sheets, tactile cards, 5-tab bottom navigation, solid high-contrast surfaces, and tablet scaling.",
+    "brand_identity": {
+      "name": "AVOPT.STORE",
+      "niche": "B2B/B2C heavy truck parts and commercial automotive supply",
+      "primary_palette": {
+        "brand_primary": "#08775f",
+        "brand_primary_hover": "#065e4b",
+        "brand_primary_light": "#e8f7f0",
+        "brand_dark_green": "#173b32",
+        "brand_mint_badge": "#d1f2e3",
+        "brand_accent_orange": "#f97316",
+        "brand_danger": "#ef4444",
+        "brand_warning": "#f59e0b",
+        "brand_info": "#0284c7"
+      },
+      "surface_rules": "No full-screen gradients. Medical & commerce solid clarity. Crystal glassmorphism strictly with opaque backgrounds (bg-white/95 or bg-slate-900/95 with backdrop-blur-md) so text never collides. Never use transparent dropdowns or header scrims."
     }
   },
-  "colors": {
-    "strategy": "Dual-theme support matching strict requirements (Light: Teal, Dark: Orange). Never use pure black/white, tint with base hue.",
-    "light_mode": {
-      "background": "bg-slate-50",
-      "card": "bg-white",
-      "accent": "text-teal-600",
-      "accent_bg": "bg-teal-600",
-      "accent_hover": "hover:bg-teal-700 hover:text-white",
-      "border": "border-slate-200",
-      "text_primary": "text-slate-900",
-      "text_secondary": "text-slate-500",
-      "out_of_stock_badge": "bg-rose-500 text-white"
-    },
-    "dark_mode": {
-      "background": "bg-[#0A0A0A]",
-      "card": "bg-[#141414]",
-      "accent": "text-orange-500",
-      "accent_bg": "bg-orange-500",
-      "accent_hover": "hover:bg-orange-600 hover:text-white",
-      "border": "border-white/10",
-      "text_primary": "text-white",
-      "text_secondary": "text-white/50",
-      "out_of_stock_badge": "bg-red-900/80 text-red-200 border border-red-500/30"
-    }
+  "tablet_scaling_rules": {
+    "strategy": "Phone layout scaled up without multi-column clutter",
+    "viewport_container": "max-w-[720px] mx-auto min-h-screen bg-slate-50 relative shadow-2xl border-x border-slate-200/70",
+    "touch_expansion": "On tablets (min-width: 640px / 768px), UI elements maintain phone visual hierarchy with generous breathing room (p-6 instead of p-4, text-base instead of text-sm for subtitles) rather than splitting into 2 desktop columns.",
+    "docking": "Bottom tab bar and sticky bottom action bars clamp to max-w-[720px] and remain centered with inset-x-0 mx-auto."
   },
-  "layouts": {
-    "page_container": "max-w-4xl mx-auto py-12 px-4 sm:px-6 space-y-16",
-    "hero_bento": "grid grid-cols-1 md:grid-cols-3 gap-6. Left span-2 for Balance & Progress. Right span-1 for Current Level & Cashback info.",
-    "prize_grid": "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8",
-    "levels_track": "flex items-center justify-between relative w-full mt-8"
-  },
-  "components": {
-    "hero_points": "Massive text for points, left aligned. '12,450' in `text-6xl font-black`. Subtitle 'Доступно баллов'.",
-    "progress_bar": "Thick pill-shaped track `h-4 rounded-full bg-slate-200 dark:bg-white/10`. Inner fill is `h-full rounded-full bg-teal-600 dark:bg-orange-500`. Use Framer Motion to animate `width` from 0%.",
-    "levels_visualization": "Horizontal line connecting circular nodes. \n- Completed: Solid background, check icon.\n- Current: Accent background, pulsing outer ring (`animate-pulse` or motion ring).\n- Locked: Muted background, smaller icon. Text placed below nodes.",
-    "prize_card": "Cardless or subtle 1px border style. `rounded-2xl border border-border bg-card overflow-hidden hover:-translate-y-1 hover:shadow-xl transition-all duration-300`. \n- Image section: `h-48` with `object-cover`.\n- Content: generous padding `p-6`.\n- Redeem button: Full width, bold.",
-    "out_of_stock_treatment": "If `quantity === 0` -> Apply `grayscale opacity-60` to the image. Show an absolute positioned badge at top-right 'ЗАКОНЧИЛСЯ'. Disable the redeem button and change text to 'Нет в наличии'.",
-    "variant_selection_modal": "Shadcn Dialog or Framer Motion overlay. \n- Content: Grid of selectable pills for Color, Memory, etc. \n- Pills: `border rounded-lg px-4 py-2 cursor-pointer`. Active state gets solid border + light accent bg.\n- Live Total: Sticky bottom bar showing base cost + options cost. Animates when number changes.",
-    "confetti": "Use `canvas-confetti` on successful redemption."
-  },
-  "motion": {
-    "page_load": "Staggered fade-up for sections. `initial={{ opacity: 0, y: 20 }}`.",
-    "progress_fill": "Spring animation for width. `transition={{ type: 'spring', bounce: 0.2, duration: 1.5 }}`.",
-    "prize_cards": "Stagger children in grid. `variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0 } }}`.",
-    "number_counter": "When variant is selected, points total should ideally scale slightly or use a quick spring up/down to draw attention."
-  },
-  "accessibility": {
-    "contrast": "Ensure teal-600 against slate-50 and orange-500 against #0A0A0A meet WCAG 4.5:1. Use Text Shadow on hero if needed.",
-    "interactive": "Include `data-testid` on all buttons, nodes, and variant pills (e.g., `data-testid='redeem-prize-button'`, `data-testid='variant-color-red'`).",
-    "reduced_motion": "Respect `prefers-reduced-motion` for the confetti and progress bar."
-  },
-  "media": {
-    "image_urls": {
-      "smartphone": {
-        "url": "https://images.unsplash.com/photo-1598327105666-5b89351aff97?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA3MDR8MHwxfHNlYXJjaHwzfHxzbWFydHBob25lfGVufDB8fHx8MTc4NzkyMzExNnww&ixlib=rb-4.1.0&q=85",
-        "description": "Premium smartphone display, use for tech prizes"
-      },
-      "headphones": {
-        "url": "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NTYxOTB8MHwxfHNlYXJjaHwxfHx3aXJlbGVzcyUyMGhlYWRwaG9uZXN8ZW58MHx8fHwxNzg3OTIzMTE2fDA&ixlib=rb-4.1.0&q=85",
-        "description": "High-end wireless headphones"
-      },
-      "merch_hoodie": {
-        "url": "https://images.unsplash.com/photo-1556821840-3a63f95609a7?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NDh8MHwxfHNlYXJjaHwxfHxob29kaWV8ZW58MHx8fHwxNzg3OTIzMTE2fDA&ixlib=rb-4.1.0&q=85",
-        "description": "Branded clothing/merch"
+  "tokens": {
+    "typography": {
+      "font_family_headings": "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+      "font_family_body": "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+      "font_family_mono": "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+      "scales": {
+        "h1_screen_title": "text-2xl font-extrabold tracking-tight text-slate-900",
+        "h2_section_title": "text-lg font-bold tracking-tight text-slate-900",
+        "h3_card_title": "text-base font-semibold text-slate-800",
+        "body_primary": "text-sm font-normal text-slate-700 leading-relaxed",
+        "body_secondary": "text-xs font-normal text-slate-500",
+        "caption_meta": "text-[11px] font-medium text-slate-400 tracking-normal",
+        "price_primary": "font-mono text-base sm:text-lg font-bold text-slate-900 tracking-tight",
+        "price_accent": "font-mono text-sm font-bold text-[#08775f]",
+        "chip_label": "text-xs font-semibold tracking-wide",
+        "tab_label": "text-[10px] font-medium tracking-tight mt-1"
       }
+    },
+    "colors": {
+      "background_canvas": "#f8fafc",
+      "surface_card": "#ffffff",
+      "surface_card_subtle": "#f1f5f9",
+      "surface_elevated": "#ffffff",
+      "brand_primary": "#08775f",
+      "brand_primary_foreground": "#ffffff",
+      "brand_primary_soft": "#e8f7f0",
+      "brand_primary_border": "#a7f3d0",
+      "brand_dark_text": "#173b32",
+      "border_default": "#e2e8f0",
+      "border_focused": "#08775f",
+      "text_main": "#0f172a",
+      "text_muted": "#64748b",
+      "text_subtle": "#94a3b8",
+      "status_badges": {
+        "pending": { "bg": "#fef3c7", "text": "#92400e", "border": "#fde68a" },
+        "processing": { "bg": "#e0f2fe", "text": "#0369a1", "border": "#bae6fd" },
+        "shipped": { "bg": "#ede9fe", "text": "#6d28d9", "border": "#ddd6fe" },
+        "delivered": { "bg": "#dcfce7", "text": "#15803d", "border": "#bbf7d0" },
+        "cancelled": { "bg": "#fee2e2", "text": "#b91c1c", "border": "#fecaca" },
+        "paid": { "bg": "#d1fae5", "text": "#065f46", "border": "#a7f3d0" },
+        "unpaid": { "bg": "#ffedd5", "text": "#9a3412", "border": "#fed7aa" }
+      }
+    },
+    "spacing": {
+      "touch_min": "48px min touch target on all clickable controls",
+      "app_bar_height": "56px (plus safe-area-inset-top)",
+      "bottom_nav_height": "64px (plus safe-area-inset-bottom)",
+      "page_padding_x": "px-4 sm:px-6",
+      "page_padding_bottom": "pb-24 (ensures bottom tab bar clearance)",
+      "card_padding": "p-4 sm:p-5",
+      "gap_between_cards": "gap-3 sm:gap-4"
+    },
+    "radii": {
+      "card": "rounded-2xl",
+      "button": "rounded-xl",
+      "chip": "rounded-full",
+      "sheet_top": "rounded-t-3xl",
+      "avatar": "rounded-full",
+      "tile": "rounded-2xl"
+    },
+    "shadows": {
+      "card_rest": "0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px -1px rgba(0, 0, 0, 0.05)",
+      "card_active": "0 8px 24px -4px rgba(8, 119, 95, 0.12)",
+      "bottom_sheet": "0 -10px 30px rgba(0, 0, 0, 0.15)",
+      "tab_bar": "0 -2px 10px rgba(0, 0, 0, 0.04)"
     }
   },
-  "instructions_to_main_agent": [
-    "Remove the top 'Бонусная программа' pill entirely.",
-    "Refactor BonusPage.js to use the High Density Bento grid for the top stats.",
-    "Implement dual-theme using standard Tailwind `dark:` classes.",
-    "Add 'Закончился' label functionality to prize card items with 0 stock.",
-    "Create a new modal component for Variant Selection (Color, Memory) that calculates the live point cost.",
-    "Ensure the progress bar animates gracefully on mount using Framer Motion.",
-    "Do NOT use HTML `<select>`, use modern pill-buttons for variant choices in the modal."
+  "component_specs": {
+    "app_shell": {
+      "top_app_bar": {
+        "structure": "Fixed top bar with safe-area padding. Left: Back button (if nested screen) or Logo/Emblem. Center: Screen Title (truncated text-base font-bold). Right: Search toggle icon + Notifications bell with active badge dot.",
+        "classes": "sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-4 h-14 flex items-center justify-between",
+        "data_testids": ["admin-mobile-topbar", "topbar-back-btn", "topbar-title", "topbar-search-toggle", "topbar-notifications-btn", "topbar-notifications-badge"]
+      },
+      "bottom_tab_bar": {
+        "structure": "Fixed bottom navigation dock with 5 equal tabs. Active tab highlighted in #08775f with filled icon or colored glow. Unread count pills on orders, chats, and queues.",
+        "tabs": [
+          { "id": "home", "label": "Главная", "icon": "LayoutDashboard", "path": "/admin/mobile" },
+          { "id": "orders", "label": "Заказы", "icon": "ShoppingBag", "path": "/admin/mobile/orders", "badge": "pending_count" },
+          { "id": "clients", "label": "Клиенты", "icon": "Users", "path": "/admin/mobile/clients" },
+          { "id": "chats", "label": "Чаты", "icon": "MessageCircle", "path": "/admin/mobile/chats", "badge": "unread_chats" },
+          { "id": "more", "label": "Ещё", "icon": "Menu", "path": "/admin/mobile/more" }
+        ],
+        "classes": "fixed bottom-0 inset-x-0 mx-auto max-w-[720px] z-50 bg-white/95 backdrop-blur-lg border-t border-slate-200/80 px-2 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] grid grid-cols-5 shadow-tab_bar",
+        "data_testids": ["mobile-bottom-nav", "tab-home", "tab-orders", "tab-clients", "tab-chats", "tab-more"]
+      }
+    },
+    "screens": {
+      "home_dashboard": {
+        "title": "Главная",
+        "sections": [
+          {
+            "id": "greeting_header",
+            "type": "Admin banner with live clock, quick store status, and quick refresh button"
+          },
+          {
+            "id": "work_queues_tiles",
+            "description": "Grid of 2 columns with prominent numeric badge counters that route straight to filtered views",
+            "tiles": [
+              { "id": "new_orders", "title": "Новые заказы", "icon": "ShoppingBag", "color": "emerald", "route": "/admin/mobile/orders?status=pending" },
+              { "id": "awaiting_payment", "title": "Ждут подтверждения оплаты", "icon": "CreditCard", "color": "amber", "route": "/admin/mobile/orders?sub=payments" },
+              { "id": "returns", "title": "Возвраты", "icon": "RotateCcw", "color": "rose", "route": "/admin/mobile/orders?sub=returns" },
+              { "id": "unanswered_chats", "title": "Чаты без ответа", "icon": "MessageCircle", "color": "indigo", "route": "/admin/mobile/chats?filter=unanswered" },
+              { "id": "credit_requests", "title": "Запросы отсрочки", "icon": "Clock", "color": "violet", "route": "/admin/mobile/more?section=credit" },
+              { "id": "low_stock", "title": "Малый остаток", "icon": "AlertTriangle", "color": "amber", "route": "/admin/mobile/more?section=stock&low=1" }
+            ],
+            "data_testid_prefix": "tile-queue-"
+          },
+          {
+            "id": "quick_actions",
+            "description": "Horizontal scroll or 2-column quick action cards: 'Создать заказ', 'Найти артикул', 'Добавить клиента', 'Сканировать QR/штрихкод'"
+          },
+          {
+            "id": "today_mini_stats",
+            "description": "Revenue today, order count, average check card"
+          }
+        ]
+      },
+      "orders_list_and_detail": {
+        "list_view": {
+          "search_bar": "Sticky search field with clear button and scanner icon",
+          "status_chips": "Horizontal scrolling pill filter chips: Все, Новые, В обработке, Ожидают оплаты, Отгружены, Возвраты",
+          "order_card": {
+            "layout": "Tactile white card. Top row: Order # + Date/time. Middle: Customer name + phone + items count. Bottom row: Total in ₽ (bold font-mono) + Status Pill + Payment Status badge.",
+            "tap_behavior": "Opens full-screen Order Detail or slides in from right"
+          },
+          "filter_button": "Floating or top-right button opening Filter Bottom Sheet (date range, client, payment method, delivery warehouse)"
+        },
+        "detail_view": {
+          "header": "Order #, status badge, created timestamp",
+          "client_block": "Client name, company, tap-to-call button (tel:), WhatsApp link, client profile link",
+          "items_list": "Product item rows with thumbnail, article, quantity, unit price, total",
+          "summary": "Subtotal, discounts, shipping, total sum",
+          "sticky_bottom_action_bar": "Fixed bar with primary action ('Сменить статус' or 'Подтвердить оплату') and secondary action menu ('Печать накладной', 'Связаться')"
+        }
+      },
+      "clients_crm": {
+        "list_view": {
+          "search_bar": "Search by name, company, phone, email, INN",
+          "client_card": "Avatar initials, Name, Phone, Status badge (Опт / Розница / Партнёр), Current Balance (positive green, negative red font-mono)",
+          "tap_behavior": "Navigates to Client Detail"
+        },
+        "detail_view": {
+          "segmented_control": "3 tabs: 'Обзор', 'Заказы', 'Настройки'",
+          "tab_overview": "Balance with 'Пополнить/Списать' trigger, discount level, credit limit, manager, quick stats",
+          "tab_orders": "Filtered order history for this specific client",
+          "tab_settings": "Form to edit role, partner access, discount tier, credit term days, manager assignment",
+          "bottom_sheets": ["Balance Top-up/Debit Sheet", "Credit Limit Adjustment Sheet"]
+        }
+      },
+      "chats_screen": {
+        "conversation_list": "Avatar, Client name, last message snippet, timestamp, unread counter badge",
+        "chat_view": {
+          "header": "Client name + online indicator + order context pill",
+          "messages_area": "Chat bubbles (client on left in white/gray, admin on right in mint/teal #e8f7f0), timestamp, status tick, image attachments with lightbox",
+          "sticky_composer": "Input field with attachment paperclip button, emoji/quick-replies button, and send button"
+        }
+      },
+      "more_hub": {
+        "layout": "Grouped iOS-style inset list with clean icons and chevron-right indicators",
+        "groups": [
+          {
+            "group_title": "Склад и логистика",
+            "items": [
+              { "title": "Склад и остатки", "icon": "Warehouse", "target": "warehouse" },
+              { "title": "Возвраты товаров", "icon": "RotateCcw", "target": "returns" },
+              { "title": "Товар под заказ", "icon": "PackageSearch", "target": "requests" }
+            ]
+          },
+          {
+            "group_title": "Продажи и маркетинг",
+            "items": [
+              { "title": "Корзины клиентов", "icon": "ShoppingCart", "target": "carts" },
+              { "title": "Заявки на скидку и отсрочку", "icon": "Percent", "target": "credit" },
+              { "title": "Бонусная программа и кэшбэк", "icon": "Gift", "target": "bonus" },
+              { "title": "Каталог и цены", "icon": "Tags", "target": "catalog" }
+            ]
+          },
+          {
+            "group_title": "Управление магазином",
+            "items": [
+              { "title": "Аналитика и отчёты", "icon": "BarChart3", "target": "analytics" },
+              { "title": "Партнёрская сеть", "icon": "Handshake", "target": "partners" },
+              { "title": "Способы оплаты и условия", "icon": "CreditCard", "target": "payments" },
+              { "title": "Администрирование и персонал", "icon": "ShieldCheck", "target": "staff" },
+              { "title": "Настройки сайта", "icon": "Sliders", "target": "settings" }
+            ]
+          },
+          {
+            "group_title": "Сессия",
+            "items": [
+              { "title": "Мой профиль", "icon": "User", "target": "profile" },
+              { "title": "Выйти из кабинета", "icon": "LogOut", "target": "logout", "danger": true }
+            ]
+          }
+        ]
+      }
+    },
+    "drawers_and_sheets": {
+      "library": "Use vaul / Radix Sheet wrapped in Drawer with drag handle",
+      "design": "rounded-t-3xl bg-white p-6 shadow-bottom_sheet max-w-[720px] mx-auto",
+      "dismiss_controls": "Visible drag handle at top + explicit 'Готово' / 'Закрыть' button",
+      "prevent_body_scroll": "Locks main page scroll while bottom sheet is open"
+    }
+  },
+  "touch_and_accessibility": {
+    "minimum_target_size": "48px by 48px for primary buttons, tab bar items, and list card tap targets",
+    "tap_feedback": "active:scale-[0.98] transition-transform duration-100 ease-out on cards and buttons",
+    "safe_areas": "padding-top: env(safe-area-inset-top) on app bar, padding-bottom: calc(1rem + env(safe-area-inset-bottom)) on bottom sheets and tabs",
+    "contrast_compliance": "APCA and WCAG AA compliant: #08775f with white text has 4.6:1 contrast; dark green text #173b32 has 9.8:1 on white and mint backgrounds."
+  },
+  "motion_and_transitions": {
+    "screen_transitions": "Framer motion horizontal slide with subtle opacity fade: initial={{ opacity: 0, x: 12 }}, animate={{ opacity: 1, x: 0 }}, exit={{ opacity: 0, x: -12 }}, transition={{ duration: 0.2 }}",
+    "bottom_sheet_enter": "Slide up from bottom with spring physics: damping: 28, stiffness: 300",
+    "reduced_motion": "Wrap animations in @media (prefers-reduced-motion: reduce) or use instant state transitions when detected."
+  },
+  "data_testid_conventions": {
+    "app_shell": {
+      "top_bar": "mobile-top-bar",
+      "bottom_nav": "mobile-bottom-nav",
+      "tab_home": "tab-nav-home",
+      "tab_orders": "tab-nav-orders",
+      "tab_clients": "tab-nav-clients",
+      "tab_chats": "tab-nav-chats",
+      "tab_more": "tab-nav-more"
+    },
+    "home_screen": {
+      "root": "mobile-admin-home",
+      "queue_tile_new_orders": "queue-tile-new-orders",
+      "queue_tile_payments": "queue-tile-awaiting-payment",
+      "queue_tile_returns": "queue-tile-returns",
+      "queue_tile_chats": "queue-tile-chats",
+      "queue_tile_credit": "queue-tile-credit",
+      "queue_tile_low_stock": "queue-tile-low-stock"
+    },
+    "orders_screen": {
+      "root": "mobile-orders-page",
+      "search_input": "mobile-order-search-input",
+      "filter_chip_all": "chip-status-all",
+      "filter_chip_pending": "chip-status-pending",
+      "filter_chip_processing": "chip-status-processing",
+      "filter_chip_shipped": "chip-status-shipped",
+      "order_card_prefix": "order-card-",
+      "order_detail_view": "mobile-order-detail-view",
+      "order_status_button": "btn-change-order-status",
+      "order_confirm_payment_button": "btn-confirm-payment"
+    },
+    "clients_screen": {
+      "root": "mobile-clients-page",
+      "search_input": "mobile-client-search-input",
+      "client_card_prefix": "client-card-",
+      "client_detail_view": "mobile-client-detail-view",
+      "tab_overview": "client-tab-overview",
+      "tab_orders": "client-tab-orders",
+      "tab_settings": "client-tab-settings",
+      "btn_topup_balance": "btn-client-topup-balance"
+    },
+    "chats_screen": {
+      "root": "mobile-chats-page",
+      "conversation_item_prefix": "chat-thread-",
+      "message_composer": "chat-input-composer",
+      "send_button": "btn-chat-send"
+    },
+    "more_screen": {
+      "root": "mobile-more-menu-page",
+      "menu_item_prefix": "more-menu-item-"
+    }
+  },
+  "image_urls": [
+    {
+      "category": "logistics_warehouse_hero",
+      "description": "Industrial warehouse interior showing organized rack logistics for AVOPT parts storage",
+      "url": "https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2NDF8MHwxfHNlYXJjaHwyfHx3YXJlaG91c2UlMjBsb2dpc3RpY3N8ZW58MHx8fHwxNzk2MDQ2MTU4fDA&ixlib=rb-4.1.0&q=85"
+    },
+    {
+      "category": "loading_dock_logistics",
+      "description": "Warehouse loading dock with closed garage doors and industrial equipment",
+      "url": "https://images.pexels.com/photos/11666903/pexels-photo-11666903.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940"
+    },
+    {
+      "category": "inventory_parts_racks",
+      "description": "High rack storage with neatly stored boxes representing heavy truck component stock",
+      "url": "https://images.unsplash.com/photo-1587293852726-70cdb56c2866?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NDQ2NDF8MHwxfHNlYXJjaHwxfHx3YXJlaG91c2UlMjBsb2dpc3RpY3N8ZW58MHx8fHwxNzk2MDQ2MTU4fDA&ixlib=rb-4.1.0&q=85"
+    }
   ],
-  "UNIVERSAL_GUIDELINES_FOR_MAIN_AGENT": [
-    "Do not center-align the app container. Align left for readability.",
-    "Add transitions exclusively for interactive states (hover, focus), avoid `transition-all` where it breaks transforms.",
-    "Use 2-3x more spacing (p-6, p-8) to ensure premium feel.",
-    "Never use generic placeholder images, use the provided Unsplash URLs.",
-    "Ensure all components are strictly written in .js files since the project uses JS."
+  "implementation_instructions_for_main_agent": [
+    "1. Create a dedicated mobile admin shell component (e.g. `src/components/mobile-admin/MobileAdminLayout.js`) that wraps all mobile admin routes or views under max-w-[720px] centered on screen.",
+    "2. Provide automatic viewport detection or toggle (e.g. mobile view banner or routing to /admin/mobile), or auto-render MobileAdminLayout when viewport width is below 1024px or user selects mobile mode.",
+    "3. Use Tailwind classes with brand colors: text-[#08775f], bg-[#08775f], bg-[#e8f7f0], border-[#08775f]/20, and text-[#173b32].",
+    "4. For Bottom Sheet functionality, leverage `vaul` (already in package.json) or shadcn Dialog styled as a bottom drawer (`rounded-t-3xl fixed bottom-0 left-0 right-0 max-w-[720px] mx-auto`).",
+    "5. Every clickable item MUST have at least 48px touch height and include data-testid as specified in data_testid_conventions.",
+    "6. Do not mix desktop multi-column tables into mobile views. Transform orders and clients into tactile touch cards with clear hierarchy."
+  ],
+  "UNIVERSAL GUIDELINES FOR MAIN AGENT": [
+    "Never use full-screen gradients; prefer clean solid backgrounds with subtle borders and crisp typography.",
+    "Do not center-align body copy; maintain left-aligned editorial flow.",
+    "All headers and action bars must have solid or heavy frosted glass backgrounds (bg-white/95) with backdrop-blur-md, never transparent.",
+    "Use sonner for mobile toast feedback notifications positioned at top-center.",
+    "Support safe-area insets on iOS using padding-bottom: env(safe-area-inset-bottom)."
   ]
 }
