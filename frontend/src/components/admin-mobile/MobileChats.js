@@ -82,7 +82,7 @@ export function MobileChatThread({ params, setTitle }) {
   };
   return <div data-testid="mobile-chat-thread">
     {!messages ? <Skeletons count={4}/> : !messages.length ? <Empty text="Сообщений пока нет"/> :
-      <div className="space-y-2.5">{messages.map(m => <Bubble key={m.id} message={m}/>)}<div ref={end}/></div>}
+      <div className="space-y-2.5">{messages.map(m => <Bubble key={m.id} message={m}/>)}<div ref={end} className="h-px scroll-mb-[160px]"/></div>}
     <form onSubmit={send} className="fixed inset-x-0 bottom-[calc(64px+env(safe-area-inset-bottom,0px))] z-40 mx-auto max-w-[720px] border-t border-slate-200 bg-white/95 px-3 py-2.5 backdrop-blur-md" data-testid="mobile-chat-composer">
       {file && <p className="mb-2 flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-1.5 text-xs">{file.name}<button type="button" aria-label="Убрать файл" onClick={() => setFile(null)} className="ml-auto"><X size={14}/></button></p>}
       <div className="flex items-end gap-2">

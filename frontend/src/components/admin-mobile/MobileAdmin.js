@@ -36,7 +36,7 @@ function route(path, params) {
   }
   if (path === '/admin/communications' && sub === 'chats') {
     return params.get('chat')
-      ? { active: 'chats', title: 'Чат', back: '/admin/communications?sub=chats', View: MobileChatThread }
+      ? { active: 'chats', back: '/admin/communications?sub=chats', View: MobileChatThread }
       : { active: 'chats', title: 'Чаты', View: MobileChats };
   }
   return { active: 'more', back: '/admin/more', View: MobileLegacy };
@@ -49,7 +49,7 @@ export default function MobileAdmin() {
   const params = new URLSearchParams(location.search);
   const { View, title, ...shell } = route(path, params);
   const [legacyTitle, setLegacyTitle] = useState('');
-  return <MobileShell {...shell} title={title || legacyTitle} badges={badges}>
+  return <MobileShell {...shell} title={title || legacyTitle || 'Чат'} badges={badges}>
     <View key={location.pathname + location.search} params={params} path={path} setTitle={setLegacyTitle}/>
   </MobileShell>;
 }

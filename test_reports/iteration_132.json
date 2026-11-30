@@ -1,0 +1,49 @@
+{
+  "summary": "Frontend-only test of the new mobile admin shell (components/admin-mobile/*). Used Playwright with an admin JWT cookie at 390x844 (phone), 820x1180 (iPad, has_touch/is_mobile), 1366x1024 (touch landscape) and 1355x800 (desktop). PASS: /admin shows admin-mobile-app with mobile-bottom-nav and no global site header. Page scrollWidth equals the viewport on every screen: home, orders, order detail, clients, client detail with all 3 tabs, chats, thread, Ещё, and all 27 more-link sections. Home tiles show numbers (424/13/26/11/0/0); each tile opens the right section and refresh works. Orders: chip counts match the totals (871/413/11/7/73/367); search works by number, name, phone and email; 'Показать ещё' goes from 20 to 40 cards; card -> detail -> back works; changed the status of TEST order 66988af7 to processing and back to pending through the sheet. Clients: 21 clients; filters work (retail 19 / wholesale 2 / blocked 0); search works; for user@demo.com, crediting 1 ₽ and debiting 1 ₽ updated the balance on screen (13 763 -> 13 764 -> 13 763); block and unblock both use a confirm; the orders tab works; the settings tab is a single column. Chats: filter and search work; the Demo User thread shows its bubbles; 'TEST mobile' was sent and appeared. Ещё: all 27 links render inside the shell (mobile-legacy) with no page errors; legacy tab chips switch sections; more-link-features opens /admin/features; more-desktop-version shows av-admin-workspace and admin-mobile-version-btn returns to the shell. Bottom tabs navigate and set aria-current; tab-chats-badge (21) and topbar-notifications-badge (99+) appear. Desktop at 1355x800 is unchanged on /admin and /admin/orders. No JS page errors anywhere. Issues found are listed below (one UX bug in the chat thread, one wrong title, one slow API).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/admin/chats", "issue": "Takes about 4 s for only 16 chats (measured twice through the public URL). It runs 2 queries per chat (count_documents for unread plus find_one for the last message) in routes/chat.py:290-305, and chat_messages probably has no index on (chat_id, sender_type, read) / (chat_id, created_at). Because of this the mobile chats list shows skeletons for about 4 s, the chat/notification badges appear late, and the call is repeated by polling (useBadges every 30 s, MobileChats every 15 s, MobileHome loadQueues, MobileChatThread title lookup)."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "MobileChatThread auto-scroll", "issue": "After the thread opens or a message is sent, the newest bubble is hidden under the fixed composer and bottom nav. At 390x844 the last bubble's bottom was y=817 while the composer top was y=709, so the user does not see the message they just sent. Cause: end.current.scrollIntoView({block:'end'}) lines up the end marker with the bottom of the viewport and ignores the fixed composer (~70px) and the nav (64px). Fix: add scroll-margin-bottom (e.g. scroll-mb-[150px]) on the end div, or use window.scrollTo({top: document.body.scrollHeight}).", "selector": "[data-testid=mobile-chat-thread]", "priority": "MEDIUM"},
+      {"component": "MobileChatThread top bar title", "issue": "The top bar always shows 'Чат', not the client name. The thread calls setTitle(chat.user_name), but MobileAdmin uses `title || legacyTitle` and route() returns title 'Чат' for the chat thread, so legacyTitle is never used. Fix: return no fixed title for the thread (or prefer legacyTitle when it is set).", "selector": "[data-testid=topbar-title]", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Home tile 'Заказы в работе'", "issue": "The tile shows dashboard totals.pending_processing = 424 (pending 413 + processing 11), but it opens the list with status=pending, which shows 413. Open it with all statuses or a pending+processing filter, or label it 'Новые' and use the pending count.", "affected_selectors": ["[data-testid=tile-queue-new_orders]"]},
+      {"flow": "Chats badge vs tile", "issue": "tab-chats-badge shows the sum of unread messages (21), while the home tile 'Чаты без ответа' and the 'Без ответа' chip count chats (11). The two kinds of number look inconsistent to the user.", "affected_selectors": ["[data-testid=tab-chats-badge]", "[data-testid=tile-queue-chats]"]},
+      {"flow": "Client detail -> Заказы tab", "issue": "Loads only page_size=30 by email search with no 'show more'. Demo User has hundreds of orders, but only 30 are shown and there is no hint that the list is cut off.", "affected_selectors": ["[data-testid^=mobile-client-order-]"]},
+      {"flow": "Ещё -> Функционал сайта", "issue": "/admin/features is excluded from the mobile shell (App.js), so it opens with the desktop site header and no bottom nav or back button. The user leaves the app-like shell and can only use browser back.", "affected_selectors": ["[data-testid=more-link-features]"]}
+    ],
+    "design_issues": [
+      {"screen": "Legacy panels inside the shell (.av-mobile-legacy has overflow-x-hidden)", "issues": ["Content is silently clipped instead of scrolling: /admin?sub=catalog has 10 elements past the right edge (the 'Массовое редактирование / Описания с ИИ' toolbar row reaches 808px); /admin/communications?sub=notifications has 13 clipped 'Регистрация' type badges; /admin?sub=analytics has 16 chart elements about 20px past the edge", "Legacy panels nest 2-3 padded cards (shell padding + white wrapper p-3 + the panel's own card padding), which wastes about 25% of the width on a phone (see the Категории card in catalog)"]},
+      {"screen": "Client detail header", "issue_note": "", "issues": ["When a client has no phone, the lone 'Написать' button fills only half of the 2-column grid"]},
+      {"screen": "Tablet", "issues": ["The shell is capped at max-w 720px, so a 1366px touch landscape tablet shows a narrow phone column with big grey gutters. This is acceptable for 'как телефон, только крупнее', but font sizes barely grow on tablets"]},
+      {"screen": "Desktop admin on a phone (after 'Полная версия')", "issues": ["Horizontal scroll 463px on a 390px viewport. Expected for the full version, but worth knowing"]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Fix the chat thread auto-scroll so the last message sits above the fixed composer and nav (scroll-margin-bottom or window.scrollTo).",
+    "Show the client name in the chat thread top bar (route() returns title 'Чат', which overrides setTitle).",
+    "Optimize GET /api/admin/chats (aggregate the unread counts and last messages, add chat_messages indexes); it takes about 4 s.",
+    "Make the 'Заказы в работе' tile count match the list it opens (424 vs 413).",
+    "Let wide legacy panels scroll horizontally (or reflow them) instead of clipping content: catalog toolbar, notifications type badges, analytics chart.",
+    "Optional: make the chats badge and tile use the same kind of count; add paging to the client orders tab; keep /admin/features inside the mobile shell."
+  ],
+  "critical_code_review_comments": [
+    "MobileAdmin route(): the fixed title for the chat thread overrides setTitle, so the per-chat title is dead code.",
+    "MobileOrderDetail loads one order through the list endpoint with search=id and page_size=5. This is fragile; a GET /admin/orders/{id} would be safer.",
+    "MobileClients loads all /admin/users (about 314 users including 293 managers) and filters on the client, and the detail page reloads everything with force=true. This will not scale; use a server-side role filter.",
+    "Duplicate polling: each screen polls /admin/chats on its own (badges every 30 s, list every 15 s, home every 30 s); the slow endpoint makes this costly.",
+    "/admin/chats/{id}/messages marks messages as read on every 8 s poll. This is fine, but it hides unread state from other admins while the thread is open."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "not tested (frontend only)", "frontend": "~92% (all requested flows work; 1 UX bug, 1 title bug, plus minor design and perf issues)"},
+  "seed_data_creation": "None created. Writes, all restored: TEST order 66988af7-d130-47c5-8609-2f28b0fe2b20 went pending -> processing -> pending, and the processing_started_at field the backend added was $unset, so the order matches its snapshot. user@demo.com balance got +1 ₽ and -1 ₽ (back to 13763.0), which left 2 balance history entries; it was blocked and then unblocked (blocked=False). A 'TEST mobile' admin message was sent to the Demo User chat c1ed8294-8d33-4993-b6be-f99806503f8d as requested and was not deleted.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Admin auth: python3 /root/admtok.py > /tmp/admtok.txt and set an httpOnly cookie access_token on the preview domain. user@demo.com id 65fab4bf-5637-49c0-96a5-4f9f54ca2828, its chat c1ed8294-8d33-4993-b6be-f99806503f8d. TEST pending cash orders, e.g. 66988af7… (name TEST, +70000000000). The mobile shell applies at max-width 1023 or coarse pointer up to 1366. The 'Полная версия' preference is stored in localStorage av_admin_desktop. The browser_automation tool only saves screenshots whose path starts with .screenshots/. To retest: chat scroll (last bubble bottom should be <= composer top), chat title, and the clipping check on .av-mobile-legacy for catalog/notifications/analytics."
+}

@@ -378,7 +378,9 @@ async def get_admin_orders(
     page_size = max(1, min(page_size, 200))
 
     query = {}
-    if status and status != "all":
+    if status == "active":
+        query["status"] = {"$in": ["pending", "processing"]}
+    elif status and status != "all":
         query["status"] = status
     if manager_id and manager_id != "all":
         query["manager_id"] = None if manager_id == "none" else manager_id

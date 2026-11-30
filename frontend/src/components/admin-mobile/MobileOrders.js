@@ -48,7 +48,8 @@ export function MobileOrders({ params }) {
   };
   useEffect(() => { load(1, true); }, [status, term]); // eslint-disable-line react-hooks/exhaustive-deps
   const all = Object.values(state.counts).reduce((s, n) => s + n, 0);
-  const chips = [['all', 'Все', all || null], ...Object.entries(ORDER_STATUS).map(([id, [label]]) => [id, label, state.counts[id] ?? 0])];
+  const active = (state.counts.pending || 0) + (state.counts.processing || 0);
+  const chips = [['all', 'Все', all || null], ['active', 'Активные', active], ...Object.entries(ORDER_STATUS).map(([id, [label]]) => [id, label, state.counts[id] ?? 0])];
   return <div className="space-y-4" data-testid="mobile-orders">
     <SearchField value={search} onChange={setSearch} placeholder="Номер, клиент, телефон, email" testid="mobile-orders-search"/>
     <Chips items={chips} value={status} onChange={setStatus} testid="mobile-orders-status"/>

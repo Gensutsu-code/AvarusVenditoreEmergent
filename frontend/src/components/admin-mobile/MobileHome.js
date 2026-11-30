@@ -27,7 +27,7 @@ async function loadQueues() {
 }
 
 const TILES = [
-  ['new_orders', 'Заказы в работе', ShoppingBag, 'bg-emerald-50 text-emerald-700', '/admin/orders?sub=orders&status=pending'],
+  ['new_orders', 'Заказы в работе', ShoppingBag, 'bg-emerald-50 text-emerald-700', '/admin/orders?sub=orders&status=active'],
   ['awaiting_payment', 'Ждут подтверждения оплаты', CreditCard, 'bg-amber-50 text-amber-700', '/admin/orders?sub=payments'],
   ['returns', 'Возвраты на рассмотрении', RotateCcw, 'bg-rose-50 text-rose-700', '/admin/orders?sub=returns'],
   ['chats', 'Чаты без ответа', MessageCircle, 'bg-indigo-50 text-indigo-700', '/admin/communications?sub=chats'],
