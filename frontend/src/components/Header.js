@@ -21,7 +21,9 @@ import AvoptBrand from './avopt-brand/AvoptBrand';
 
 const actionStyle = 'relative inline-flex h-10 items-center justify-center gap-2 rounded-xl px-2 text-sm font-semibold text-slate-700 hover:bg-teal-50 hover:text-teal-700';
 
-function ProfileMenu({ logout, notifications, credit, cartCount }) {
+const countBadge = 'absolute -right-1 -top-1 min-w-[18px] rounded-full px-1 text-center text-[11px] font-bold leading-[18px] text-white';
+
+function ProfileMenu({ logout, notifications, credit }) {
   const [open, setOpen] = useState(false);
   const panel = useRef(null);
   const trigger = useRef(null);
@@ -38,13 +40,15 @@ function ProfileMenu({ logout, notifications, credit, cartCount }) {
   }, [open]);
   const money = value => Math.round(value).toLocaleString('ru-RU') + ' ₽';
   const rows = [
-    ['/account','Личный кабинет',User], ['/orders','Заказы',Package], ['/cart','Корзина',ShoppingCart,cartCount || ''],
+    ['/account','Личный кабинет',User], ['/orders','Заказы',Package],
     ['/favorites','Избранное',Heart], ['/notifications','Уведомления',Bell,notifications || ''],
     ...(credit ? [['/credit','Отсрочка',CreditCard,money(credit.available)]] : [])
   ];
   return <div ref={panel} className="relative">
     <button ref={trigger} type="button" aria-label="Профиль" aria-expanded={open} onClick={() => setOpen(!open)} className={actionStyle}>
-      <User size={19}/><span className="hidden xl:inline">Профиль</span>
+      <span className="relative"><User size={19}/>
+        {notifications > 0 && <span data-testid="profile-notifications-badge" aria-label={`Непрочитанных уведомлений: ${notifications}`} className={countBadge + ' bg-rose-600'}>{notifications > 99 ? '99+' : notifications}</span>}
+      </span><span className="hidden 2xl:inline">Профиль</span>
     </button>
     {open && <nav aria-label="Меню профиля" className="absolute right-0 top-full mt-2 w-72 max-h-[75vh] overflow-y-auto rounded-2xl border bg-white p-2 shadow-xl">
       {rows.map(([to,label,Icon,value]) => <Link key={label} to={to} onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-teal-50">
@@ -237,7 +241,12 @@ export const Header = () => {
             {userBalance !== null && <Link to="/account" title="Баланс" aria-label={`Баланс: ${userBalance.toLocaleString('ru-RU')} ₽`} className="inline-flex h-10 items-center gap-1 whitespace-nowrap rounded-xl bg-teal-50 px-2 text-xs font-semibold tabular-nums text-teal-800 hover:bg-teal-100 sm:text-sm">
               <Wallet size={16}/><span>{userBalance.toLocaleString('ru-RU')} ₽</span>
             </Link>}
-            <ProfileMenu key={location.key} logout={logout} notifications={notificationCount} credit={creditInfo} cartCount={cartCount}/>
+            <Link to="/cart" data-testid="header-cart-link" title="Корзина" aria-label={`Корзина${cartCount ? `: ${cartCount}` : ''}`} className={actionStyle}>
+              <span className="relative"><ShoppingCart size={19}/>
+                {cartCount > 0 && <span data-testid="header-cart-count" className={countBadge + ' bg-teal-700'}>{cartCount > 99 ? '99+' : cartCount}</span>}
+              </span><span className="hidden 2xl:inline">Корзина</span>
+            </Link>
+            <ProfileMenu key={location.key} logout={logout} notifications={notificationCount} credit={creditInfo}/>
         </> : <Link to="/login" data-testid="login-link" className="ml-auto rounded-xl bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800">Войти</Link>}
       </div>
     </header>

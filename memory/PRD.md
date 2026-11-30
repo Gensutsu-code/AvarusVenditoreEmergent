@@ -451,3 +451,4 @@ Owner reported the admin panel was very slow to load. Root cause: `GET /api/admi
 - /admin new top tab 'Программы лояльности' (sub=loyalty: programs/promo/club) next to Администрирование; legacy terms&view=loyalty links redirect.
 - Testing iteration_130: crypto backend 10/10, loyalty + partner assign + ~50 admin URLs pass.
 - Open: server-side payment method whitelist & *_enabled check; /admin/staff N+1 (slow Обзор); card surcharge flow dead end (/checkout redirects to /cart); old admin notifications text mentions crypto; outdated hint «Скидки и акции» in payment cards.
+- 2026-11-30: Client header — cart moved out of profile menu into header (icon + count badge, data-testid header-cart-link/header-cart-count); profile icon shows red unread-notifications badge (profile-notifications-badge); "Профиль" label shown from 2xl to keep one row at 1355px.
