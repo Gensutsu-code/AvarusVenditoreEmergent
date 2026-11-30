@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { ORDER_STATUSES as COMMON_STATUSES, getWorkspacePreferences } from '../lib/workspacePreferences';
-import { Package, Search, Pencil, Trash2, Save, X, CheckCircle, XCircle, ChevronDown, ChevronLeft, ChevronRight, User, Phone, MapPin, Calendar, RefreshCw, AlertTriangle, Check, RotateCcw, Plus, GitMerge, PackageCheck } from 'lucide-react';
+import { Package, Search, Pencil, Trash2, Save, X, CheckCircle, XCircle, ChevronDown, ChevronLeft, ChevronRight, User, Phone, MapPin, Calendar, RefreshCw, AlertTriangle, Check, RotateCcw, Plus, GitMerge, PackageCheck, FileSpreadsheet } from 'lucide-react';
 import { Button } from '../components/ui/button';
 import { Input } from '../components/ui/input';
 import { useAuth } from '../context/AuthContext';
@@ -29,7 +29,7 @@ const ORDER_DOCUMENTS = [
   { path: 'receipt/docx', label: 'Чек', format: 'docx' },
   { path: 'receipt/pdf', label: 'Чек', format: 'pdf' },
 ];
-const INVOICE_DOCUMENTS = ORDER_DOCUMENTS.filter(doc=>doc.path.startsWith('invoice/'));
+const INVOICE_DOCUMENTS = ORDER_DOCUMENTS.filter(doc=>doc.path.startsWith('invoice'));
 const PAYMENT_METHODS = { cash: 'Наличные', card: 'Карта', balance: 'С баланса', mixed: 'Смешанная', deferral: 'В отсрочку' };
 const PAYMENT_STATUSES = { paid: 'Оплачен', awaiting_payment: 'Ожидает оплаты', pending: 'Ожидает оплаты', awaiting_confirmation: 'Ожидает подтверждения' };
 
@@ -654,6 +654,15 @@ export default function AdminOrdersPage({ mode = 'orders', orderId = '', returnI
                           transition={{ duration: 0.3 }}
                         >
                           <OrderConnections order={order}/>
+                          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-white px-4 py-3" data-testid={`order-documents-${order.id}`}>
+                            <span className="mr-1 text-sm font-semibold text-slate-800">Документы:</span>
+                            {ORDER_DOCUMENTS.filter(doc => doc.path !== 'return-document' || (order.items || []).some(i => i.returned_quantity > 0)).map(doc => (
+                              <Button key={doc.path} variant="outline" size="sm" onClick={() => downloadOrderDocument(order.id, doc)}
+                                className="rounded-xl border-teal-200 text-teal-700 hover:bg-teal-50" data-testid={`download-${doc.path.replace('/', '-')}-${order.id}`}>
+                                <FileSpreadsheet className="mr-1 h-4 w-4" />{doc.label} ({doc.format === 'docx' ? 'Word' : 'PDF'})
+                              </Button>
+                            ))}
+                          </div>
                           {/* Customer Info */}
                           <div className="p-4 bg-gradient-to-r from-slate-50 to-teal-50/30">
                             {isEditing ? (

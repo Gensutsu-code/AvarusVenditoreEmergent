@@ -45,7 +45,7 @@ export function OrderConnections({order}) {
   const links=[
     [CreditCard,'Оплата','/admin/orders?sub=payments&orderId='+id],
     [Warehouse,'Резерв на складе','/admin/warehouse?sub=stock&reserveOrder='+id],
-    [FileText,'Накладная','/admin/orders?sub=documents&orderId='+id+'&kind=invoice'],
+    [FileText,'Счёт и накладная','/admin/orders?sub=documents&orderId='+id+'&kind=invoice'],
   ];
   return <section className="border-b border-slate-200 bg-white px-4 py-3" data-testid="order-connections">
     <h3 className="mb-2 text-sm font-semibold text-slate-800">Связано с заказом</h3>

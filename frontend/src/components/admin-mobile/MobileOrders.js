@@ -133,7 +133,7 @@ export function MobileOrderDetail({ params }) {
 
     {order.payment_method === 'card' && <Card testid="mobile-order-card-payment"><AdminCardPayment order={order} onUpdate={load}/></Card>}
 
-    <Link to={`/admin/orders?sub=documents&order=${order.id}`} className="flex h-14 items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800" data-testid="mobile-order-documents">
+    <Link to={`/admin/orders?sub=documents&orderId=${order.id}`} className="flex h-14 items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-800" data-testid="mobile-order-documents">
       Документы, отгрузка и объединение<ChevronRight size={18}/>
     </Link>
 
