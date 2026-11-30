@@ -446,9 +446,14 @@ async def admin_set_user_system(user_id: str, data: dict, user=Depends(get_curre
     system = data.get("reward_system") or None
     if system is not None and system not in SYSTEMS:
         raise HTTPException(status_code=400, detail="Неизвестная система")
+    member = await db.partner_members.find_one({"_id": user_id}, {"partner_enabled": 1})
+    if system == "cashback" and not (member and member.get("partner_enabled")):
+        raise HTTPException(status_code=400, detail="Кэшбэк доступен только партнёру")
     res = await db.users.update_one({"id": user_id}, {"$set": {"reward_system": system}})
     if not res.matched_count:
         raise HTTPException(status_code=404, detail="Клиент не найден")
+    if member:
+        await db.partner_members.update_one({"_id": user_id}, {"$set": {"reward_system": system}})
     return {"success": True, "reward_system": system}
 
 

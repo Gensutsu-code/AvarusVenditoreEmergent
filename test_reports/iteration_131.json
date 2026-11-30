@@ -1,0 +1,39 @@
+{
+  "summary": "Tested the new 'Настройки клиента' panel in the admin CRM client card (/admin/crm?sub=clients) for user@demo.com, through the API (9 pytest tests) and the UI (Playwright with an admin JWT cookie). All 6 sections render with the current values filled in. Every section saves, shows a success toast and keeps its value after a page reload; checked in both the UI and GET /api/admin/users. Block/unblock works with the confirm dialog and the 'Заблокирован' badge. The partner toggle shows 'Партнёр. Вход: part-user@demo.com' and 'Закрыть доступ' turns it off. The 'Ставки и выплаты партнёра' link opens /admin?sub=loyalty&view=club&clubTab=members&client={id} with Demo User selected. Choosing a manager updates the 'Ответственный' line, and 'Не назначен' unassigns. The test manager gets 403 on both new endpoints and anonymous calls get 401/403. user@demo.com was put back exactly as it was (diff against a DB snapshot of role, customer_status, blocked, individual_discount, delivery_cost, manager_id, credit_limit, credit_term_days, credit_status, reward_system). The partner_members record created by the toggle (none existed before) was deleted. One data-consistency defect was found, described below.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "PUT /api/admin/rewards/users/{uid} vs PATCH /api/admin/partner/members/{uid}", "issue": "The loyalty program is stored in two places: users.reward_system and partner_members.reward_system. The rewards PUT updates only users. Reproduced: set 'Бонусные баллы', make the client a partner, close access, then set 'Не выбрана' in the card. users.reward_system becomes null but partner_members.reward_system stays 'points', and the Партнёрский клуб page still shows 'Программа лояльности: Бонусные баллы' for this client."},
+      {"endpoint": "PUT /api/admin/rewards/users/{uid}", "issue": "Accepts reward_system='cashback' for a client who is not a partner. The partner club route rejects this with 'Кэшбэк доступен только партнёру', so the two routes follow different rules. The panel's select also offers 'Кэшбэк' to every client."},
+      {"endpoint": "PUT /api/admin/credit/{uid}/set-limit", "issue": "Always overwrites credit_status ('approved' if limit > 0, else 'none'), even when the client has a pending credit request. Saving a limit of 0 also adds credit_status='none' to clients who never had the field."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "ClientSettingsPanel Rewards / PartnerAccess", "issue": "The select is not refreshed after the partner toggle. If a client with no program is made a partner, the backend sets reward_system='cashback', but the select still shows 'Не выбрана'. Clicking its Сохранить then sets users.reward_system to null while the partner record keeps cashback.", "selector": "[data-testid=client-rewards-select-{id}]", "priority": "MEDIUM"},
+      {"component": "ClientSettingsPanel RoleStatus", "issue": "The role select offers only Клиент and Администратор, and one click promotes a client to admin with no confirmation. Promoting is risky, and a promoted client then drops out of the clients list. Suggest a confirm dialog, or move role changes to Staff management.", "selector": "[data-testid=client-role-select-{id}]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "CRM client card > Настройки клиента", "issues": ["The Ответственный менеджер card is mostly empty space, because grid rows stretch it to the height of the Роль и статус card. Consider items-start.", "The 'Долги и история отсрочки' link has no data-testid and neither does the CRM search input (aria-label used in tests)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_client_settings_panel.py", "/app/test_reports/pytest/client_settings_panel.xml"],
+  "action_items": [
+    "Keep partner_members.reward_system and users.reward_system in sync: have PUT /admin/rewards/users/{uid} also update the partner_members record when it exists, or read the program from one place only.",
+    "Apply the same cashback rule in PUT /admin/rewards/users/{uid} (cashback only for partners), or hide 'Кэшбэк' in the panel for non-partners.",
+    "In ClientSettingsPanel, refresh the Rewards select after the partner toggle (use reward_system from the PATCH response).",
+    "Optional: add a confirm dialog before changing the role to Администратор."
+  ],
+  "critical_code_review_comments": [
+    "The section components copy props into useState only on mount. If the users list is reloaded while the card is open, the inputs keep stale values. Acceptable, but keying by an updated_at value would fix it.",
+    "GET /admin/partner/members/{uid}/access does not check that the client exists and returns false for any id (harmless).",
+    "The block action calls window.confirm, which is a native dialog; the rest of the admin UI uses its own dialogs."
+  ],
+  "updated_files": ["/app/backend/tests/test_client_settings_panel.py"],
+  "success_rate": {"backend": "100% (9/9)", "frontend": "100% of requested flows; 1 medium consistency issue found"},
+  "seed_data_creation": "None. Only user@demo.com was changed and it was restored exactly (verified by DB diff). The temporary partner_members record for user@demo.com, created by the toggle, was deleted.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "The test file restores user@demo.com in a fixture teardown (DB snapshot). Run it with: pytest tests/test_client_settings_panel.py -p no:randomly. The role change to admin was not run on purpose, for security. Admin auth in the UI uses an HS256 JWT cookie access_token with {user_id, exp}; the admin has no auth_version field. Managers in managers-brief: Демо Менеджер (1caeb19a…, the original manager of user@demo.com) and Тестовый Менеджер (e332cd32…)."
+}

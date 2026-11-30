@@ -37,7 +37,10 @@ function RoleStatus({ user, update, onBlock }) {
   const [status, setStatus] = useState(user.customer_status || 'retail');
   const [busy, run] = useSaver(update);
   return <Section title="Роль и статус" testid={`client-role-${user.id}`} busy={busy}
-    onSave={() => run(() => axios.put(`${API}/admin/users/${user.id}`, { role, customer_status: status }), { role, customer_status: status }, 'Роль и статус сохранены')}>
+    onSave={() => {
+      if (role === 'admin' && user.role !== 'admin' && !window.confirm('Сделать клиента администратором? Он получит полный доступ к админ-панели.')) return;
+      run(() => axios.put(`${API}/admin/users/${user.id}`, { role, customer_status: status }), { role, customer_status: status }, 'Роль и статус сохранены');
+    }}>
     <label className="block text-sm">Роль<select className={field} value={role} onChange={e => setRole(e.target.value)} data-testid={`client-role-select-${user.id}`}>
       <option value="user">Клиент</option><option value="admin">Администратор</option>
     </select></label>
@@ -100,28 +103,31 @@ function Credit({ user, update }) {
   </Section>;
 }
 
-function Rewards({ user, update }) {
+function Rewards({ user, update, isPartner }) {
   const [system, setSystem] = useState(user.reward_system || '');
+  useEffect(() => { setSystem(user.reward_system || ''); }, [user.reward_system]);
   const [busy, run] = useSaver(update);
   return <Section title="Программа лояльности" testid={`client-rewards-${user.id}`} busy={busy}
     onSave={() => run(() => axios.put(`${API}/admin/rewards/users/${user.id}`, { reward_system: system || null }), { reward_system: system || null }, 'Программа лояльности сохранена')}>
     <select className={field} value={system} onChange={e => setSystem(e.target.value)} aria-label="Программа лояльности" data-testid={`client-rewards-select-${user.id}`}>
-      {Object.entries(REWARDS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      {Object.entries(REWARDS).filter(([key]) => key !== 'cashback' || isPartner || system === 'cashback').map(([key, label]) => <option key={key} value={key}>{label}</option>)}
     </select>
   </Section>;
 }
 
-function PartnerAccess({ user }) {
-  const [enabled, setEnabled] = useState(null);
+function PartnerAccess({ user, update, enabled, setEnabled }) {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     axios.get(`${API}/admin/partner/members/${user.id}/access`)
       .then(({ data }) => setEnabled(Boolean(data.partner_enabled))).catch(() => setEnabled(false));
-  }, [user.id]);
+  }, [user.id, setEnabled]);
   const save = async () => {
     setBusy(true);
     try {
       await axios.patch(`${API}/admin/partner/members/${user.id}`, { partner_enabled: !enabled });
+      const { data } = await axios.get(`${API}/admin/rewards/users`, { params: { search: user.email } });
+      const row = (data?.users || []).find(u => u.id === user.id);
+      if (row) update({ reward_system: row.reward_system || null });
       setEnabled(!enabled);
       toast.success(!enabled ? 'Партнёрский доступ открыт' : 'Партнёрский доступ закрыт');
     } catch (err) { toast.error(errorText(err)); }
@@ -142,6 +148,7 @@ function PartnerAccess({ user }) {
 export function ClientSettingsPanel({ user, setUsers, onBlock }) {
   const { isEnabled } = useFeatures();
   const [managers, setManagers] = useState([]);
+  const [partner, setPartner] = useState(null);
   const showManagers = isEnabled('managers');
   useEffect(() => {
     if (showManagers) axios.get(`${API}/admin/managers-brief`).then(r => setManagers(r.data || [])).catch(() => {});
@@ -149,13 +156,13 @@ export function ClientSettingsPanel({ user, setUsers, onBlock }) {
   const update = patch => setUsers?.(list => list.map(u => u.id === user.id ? { ...u, ...patch } : u));
   return <section className="space-y-3 px-6 pb-6" data-testid={`client-settings-panel-${user.id}`}>
     <h4 className="flex items-center gap-2 text-sm font-bold uppercase text-zinc-500"><Settings2 className="h-4 w-4"/>Настройки клиента</h4>
-    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+    <div className="grid items-start gap-4 md:grid-cols-2 xl:grid-cols-3">
       <RoleStatus user={user} update={update} onBlock={onBlock}/>
       <Conditions user={user} update={update}/>
       {showManagers && <ManagerAssign user={user} update={update} managers={managers}/>}
       {isEnabled('credit') && <Credit user={user} update={update}/>}
-      {isEnabled('rewards') && <Rewards user={user} update={update}/>}
-      <PartnerAccess user={user}/>
+      {isEnabled('rewards') && <Rewards user={user} update={update} isPartner={Boolean(partner)}/>}
+      <PartnerAccess user={user} update={update} enabled={partner} setEnabled={setPartner}/>
     </div>
   </section>;
 }
