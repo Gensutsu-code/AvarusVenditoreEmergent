@@ -47,3 +47,4 @@ The owner sets this password himself. Tests that need this very account (its bou
 - Client without club: user@demo.com / demo123
 - Manager: test.manager@avarus.ru / Tm-O56Zj6qYd0X3
 - Admin: admin@avarus.ru / env ADMIN_PASSWORD (or signed JWT cookie access_token)
+- Admin JWT helper: python3 /root/admtok.py [email] prints a signed token for cookie access_token

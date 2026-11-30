@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { lazy, Suspense, useCallback, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import axios from 'axios';
 import { API, useLiveNow } from './ui';
@@ -10,11 +10,14 @@ import { MobileChats, MobileChatThread } from './MobileChats';
 import MobileMore from './MobileMore';
 import MobileLegacy from './MobileLegacy';
 
+const AdminFeaturesPage = lazy(() => import('../../pages/AdminFeaturesPage'));
+const Features = () => <div className="av-mobile-features -mx-4 -mt-4 sm:-mx-6"><Suspense fallback={null}><AdminFeaturesPage /></Suspense></div>;
+
 function useBadges() {
   const [badges, setBadges] = useState({});
   const load = useCallback(() => Promise.all([
     axios.get(`${API}/admin/notifications`).then(r => r.data.unread_count || 0).catch(() => 0),
-    axios.get(`${API}/admin/chats`).then(r => (r.data || []).reduce((s, c) => s + (c.unread_count || 0), 0)).catch(() => 0),
+    axios.get(`${API}/admin/chats`).then(r => (r.data || []).filter(c => c.unread_count > 0).length).catch(() => 0),
   ]).then(([notifications, chats]) => setBadges(b => ({ ...b, notifications, chats }))), []);
   useLiveNow(load, 30000);
   return badges;
@@ -22,6 +25,7 @@ function useBadges() {
 
 function route(path, params) {
   const sub = params.get('sub');
+  if (path === '/admin/features') return { active: 'more', title: 'Функционал сайта', back: '/admin/more', View: Features };
   if (path === '/admin/more') return { active: 'more', title: 'Ещё', View: MobileMore };
   if (path === '/admin' && (!sub || sub === 'overview')) return { active: 'home', title: 'Главная', View: MobileHome };
   if (path === '/admin/orders' && (!sub || sub === 'orders')) {

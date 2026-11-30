@@ -152,6 +152,8 @@ async def ensure_indexes():
     await db.login_attempts.create_index("at", expireAfterSeconds=3600)
     await db.search_demand_events.create_index([("day", 1), ("source", 1)])
     await db.admin_setting_changes.create_index([("at", -1), ("id", -1)])
+    await db.chat_messages.create_index([("chat_id", 1), ("created_at", -1)])
+    await db.chat_messages.create_index([("chat_id", 1), ("sender_type", 1), ("read", 1)])
 
 
 async def remove_crypto_from_terms():

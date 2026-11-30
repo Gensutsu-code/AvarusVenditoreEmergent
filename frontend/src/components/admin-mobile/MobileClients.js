@@ -83,17 +83,27 @@ function BalanceSheet({ open, onClose, client, onDone }) {
 
 function ClientOrders({ client }) {
   const navigate = useNavigate();
-  const [orders, setOrders] = useState(null);
-  useEffect(() => {
-    axios.get(`${API}/admin/orders`, { params: { page: 1, page_size: 30, search: client.email || client.phone } })
-      .then(r => setOrders(r.data.items.filter(o => o.user_id === client.id))).catch(() => setOrders([]));
-  }, [client]);
+  const [state, setState] = useState({ orders: null, page: 0, total: 0, loading: false });
+  const load = page => {
+    setState(st => ({ ...st, loading: true }));
+    axios.get(`${API}/admin/orders`, { params: { page, page_size: 30, search: client.email || client.phone } })
+      .then(r => setState(st => ({ orders: [...(page === 1 ? [] : st.orders || []), ...r.data.items], page, total: r.data.total, loading: false })))
+      .catch(() => setState(st => ({ ...st, orders: st.orders || [], loading: false })));
+  };
+  useEffect(() => { load(1); }, [client.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { orders } = state;
   if (!orders) return <Skeletons count={3}/>;
   if (!orders.length) return <Empty text="У клиента пока нет заказов"/>;
-  return <div className="space-y-3">{orders.map(o => <Card key={o.id} onClick={() => navigate(`/admin/orders?sub=orders&order=${o.id}`)} testid={`mobile-client-order-${o.id}`}>
+  return <div className="space-y-3">
+    <p className="text-xs text-slate-500" data-testid="mobile-client-orders-total">Всего заказов: {state.total}</p>
+    {orders.map(o => <Card key={o.id} onClick={() => navigate(`/admin/orders?sub=orders&order=${o.id}`)} testid={`mobile-client-order-${o.id}`}>
     <div className="flex items-center justify-between"><span className="font-mono text-sm font-semibold">№ {orderNo(o)}</span><Badge map={ORDER_STATUS} value={o.status}/></div>
     <div className="mt-2 flex justify-between text-sm"><span className="text-slate-500">{shortDate(o.created_at)}</span><span className="font-mono font-bold">{rub(o.total)}</span></div>
-  </Card>)}</div>;
+  </Card>)}
+    {orders.length < state.total && <button type="button" className={secondaryBtn + ' w-full'} disabled={state.loading} onClick={() => load(state.page + 1)} data-testid="mobile-client-orders-more">
+      {state.loading ? 'Загрузка…' : `Показать ещё (${state.total - orders.length})`}
+    </button>}
+  </div>;
 }
 
 export function MobileClientDetail({ params }) {
@@ -117,7 +127,7 @@ export function MobileClientDetail({ params }) {
         <span className="grid h-14 w-14 place-items-center rounded-full bg-[#e8f7f0] text-lg font-bold text-[#173b32]">{initials(client.name)}</span>
         <div className="min-w-0"><h2 className="truncate text-lg font-bold">{client.name || client.email}</h2><p className="text-xs text-slate-500">с {new Date(client.created_at).toLocaleDateString('ru-RU')}{client.manager_name ? ` · ${client.manager_name}` : ''}</p></div>
       </div>
-      <div className="mt-4 grid grid-cols-2 gap-2">
+      <div className={`mt-4 grid gap-2 ${client.phone && client.email ? 'grid-cols-2' : 'grid-cols-1'}`}>
         {client.phone && <a href={`tel:${client.phone}`} className={secondaryBtn + ' flex items-center justify-center gap-1.5'} data-testid="mobile-client-call"><Phone size={16}/>Позвонить</a>}
         {client.email && <a href={`mailto:${client.email}`} className={secondaryBtn + ' flex items-center justify-center gap-1.5'} data-testid="mobile-client-mail"><Mail size={16}/>Написать</a>}
       </div>

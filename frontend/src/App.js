@@ -43,7 +43,6 @@ import { useMobileLayout } from "./hooks/useMobileLayout";
 // Staff cabinets are downloaded only by staff
 const PartnerWorkspace = lazy(() => import("./pages/PartnerWorkspace"));
 const AdminWorkspace = lazy(() => import("./pages/AdminWorkspace"));
-const AdminFeaturesPage = lazy(() => import("./pages/AdminFeaturesPage"));
 const ManagerPage = lazy(() => import("./pages/ManagerPage"));
 const WarehousesMapPage = lazy(() => import("./pages/WarehousesMapPage"));
 const ManagerShowcasePage = lazy(() => import("./pages/ManagerShowcasePage"));
@@ -81,7 +80,7 @@ function AppContent() {
   const isAdmin = user?.role === 'admin';
   const { mobile: mobileLayout } = useMobileLayout();
   const location = useLocation();
-  const mobileAdmin = isAdmin && mobileLayout && location.pathname.startsWith('/admin') && !location.pathname.startsWith('/admin/features');
+  const mobileAdmin = isAdmin && mobileLayout && location.pathname.startsWith('/admin');
   const { isOn, blockedFeature, loaded: featuresLoaded } = useFeatures();
   const [maintenance, setMaintenance] = useState({ enabled: false, message: '', pages: {} });
   const [maintenanceChecked, setMaintenanceChecked] = useState(false);
@@ -190,7 +189,7 @@ function AppContent() {
           <Route path="/admin/staff" element={<AdminWorkspace />} />
           <Route path="/admin/crm" element={<AdminWorkspace />} />
           <Route path="/admin/communications" element={<AdminWorkspace />} />
-          <Route path="/admin/features" element={<AdminFeaturesPage />} />
+          <Route path="/admin/features" element={<AdminWorkspace />} />
           <Route path="/manager" element={<ManagerPage />} />
           <Route path="/manager/showcase" element={<ManagerShowcasePage />} />
           <Route path="/manager/showcase/:id" element={<ManagerProductPage />} />

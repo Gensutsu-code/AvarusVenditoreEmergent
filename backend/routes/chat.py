@@ -289,20 +289,19 @@ async def get_all_chats(user=Depends(get_current_user), user_id: str = None, cha
         query["id"] = chat_id
     chats = await db.chats.find(query, {"_id": 0}).sort([("pinned", -1), ("updated_at", -1)]).to_list(100)
     
+    ids = [c["id"] for c in chats]
+    unread = {r["_id"]: r["n"] async for r in db.chat_messages.aggregate([
+        {"$match": {"chat_id": {"$in": ids}, "sender_type": "user", "read": False}},
+        {"$group": {"_id": "$chat_id", "n": {"$sum": 1}}},
+    ])}
+    last = {r["_id"]: r["text"] async for r in db.chat_messages.aggregate([
+        {"$match": {"chat_id": {"$in": ids}}},
+        {"$sort": {"chat_id": 1, "created_at": -1}},
+        {"$group": {"_id": "$chat_id", "text": {"$first": "$text"}}},
+    ])}
     for chat in chats:
-        unread_count = await db.chat_messages.count_documents({
-            "chat_id": chat["id"],
-            "sender_type": "user",
-            "read": False
-        })
-        chat["unread_count"] = unread_count
-        # Get last message text
-        last_msg = await db.chat_messages.find_one(
-            {"chat_id": chat["id"]}, {"_id": 0, "text": 1},
-            sort=[("created_at", -1)]
-        )
-        chat["last_message"] = last_msg.get("text", "") if last_msg else ""
-    
+        chat["unread_count"] = unread.get(chat["id"], 0)
+        chat["last_message"] = last.get(chat["id"]) or ""
     return chats
 
 

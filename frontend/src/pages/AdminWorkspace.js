@@ -13,6 +13,7 @@ import { ADMIN_MODULES as modules } from './adminModules';
 import { useMobileLayout, setDesktopPreferred } from '../hooks/useMobileLayout';
 
 const MobileAdmin = lazy(() => import('../components/admin-mobile/MobileAdmin'));
+const AdminFeaturesPage = lazy(() => import('./AdminFeaturesPage'));
 
 export default function AdminWorkspace() {
   const { user, loading } = useAuth();
@@ -24,6 +25,7 @@ export default function AdminWorkspace() {
   const redirect = legacyAdminDestination(location);
   if (redirect) return <Navigate replace to={redirect} />;
   if (mobile) return <Suspense fallback={null}><MobileAdmin /></Suspense>;
+  if (location.pathname.startsWith('/admin/features')) return <Suspense fallback={null}><AdminFeaturesPage /></Suspense>;
   const path = location.pathname.replace(/\/$/, '');
   const panel = ADMIN_GROUPS.find(group => group.to === path);
   if (!panel) return <Navigate to="/admin" replace />;

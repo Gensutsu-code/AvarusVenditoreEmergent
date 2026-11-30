@@ -18,8 +18,23 @@ import axios from 'axios';
 import { playNotificationSound, showPushNotification, requestNotificationPermission } from '../utils/notifications';
 
 import AvoptBrand from './avopt-brand/AvoptBrand';
+import { MiniCart } from './MiniCart';
 
 const actionStyle = 'relative inline-flex h-10 items-center justify-center gap-2 rounded-xl px-2 text-sm font-semibold text-slate-700 hover:bg-teal-50 hover:text-teal-700';
+
+const spring = { type: 'spring', stiffness: 400, damping: 17 };
+
+// Header link with the icon hover animation of the original design
+function AnimatedLink({ to, label, icon: Icon, tone, iconMotion, labelClass = 'hidden xl:inline', children, iconClass = '' }) {
+  return <Link to={to} title={label} aria-label={label} className="relative" data-testid={`header-${to.slice(1)}-link`}>
+    <motion.span className="flex h-10 items-center gap-2 rounded-xl px-2 text-sm font-semibold" initial="rest" whileHover="hover" whileTap={{ scale: 0.95 }}
+      variants={{ rest: { scale: 1, backgroundColor: `rgba(${tone},0)` }, hover: { scale: 1.08, backgroundColor: `rgba(${tone},0.12)` } }} transition={spring}>
+      <motion.span className={`relative ${iconClass}`} variants={iconMotion} transition={{ duration: 0.5 }}><Icon size={19}/>{children}</motion.span>
+      <motion.span className={labelClass} variants={{ rest: { color: '#334155' }, hover: { color: `rgb(${tone})` } }}>{label}</motion.span>
+    </motion.span>
+  </Link>;
+}
+const wiggle = c => ({ rest: { rotate: 0, color: '#475569' }, hover: { rotate: [0, -10, 10, -10, 0], color: c } });
 
 const countBadge = 'absolute -right-1 -top-1 min-w-[18px] rounded-full px-1 text-center text-[11px] font-bold leading-[18px] text-white';
 
@@ -232,20 +247,25 @@ export const Header = () => {
             <Link to="/catalog" className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-br from-teal-700 to-emerald-600 px-3 text-sm font-bold text-white shadow-sm hover:from-teal-800 sm:px-5"><Search size={18}/>Каталог</Link>
             <RegionWarehouses/>
             {showPartsHub && <Link to="/parts" className="inline-flex h-11 items-center gap-1.5 rounded-xl bg-teal-50 px-2 text-sm font-semibold text-teal-800 hover:bg-teal-100 sm:px-3"><AiIcon size={16}/>Подбор</Link>}
-            <Link to="/garage" aria-label="Гараж" title="Гараж" className={actionStyle}><GarageIcon size={19}/><span className="hidden xl:inline">Гараж</span></Link>
-            <Link to="/bonus" aria-label="Бонусы" title="Бонусы" className={actionStyle}><Gift size={19} className="text-emerald-600"/><span className="hidden xl:inline">Бонусы</span>
-              <AnimatePresence>{pointsEarned && <motion.span initial={{opacity:0}} animate={{opacity:1,y:-8}} exit={{opacity:0}} className="absolute top-full whitespace-nowrap rounded-full bg-emerald-600 px-2 text-xs text-white">+{pointsEarned} баллов</motion.span>}</AnimatePresence>
-            </Link>
-            <Link to="/news" title="Новости" aria-label="Новости" className={actionStyle}><Newspaper size={18}/><span className="hidden sm:inline">Новости</span></Link>
-            <Link to="/contact" title="Связь" aria-label="Связь" className={actionStyle}><MessageCircle size={18}/><span className="hidden sm:inline">Связь</span>{chatUnread > 0 && <span className="rounded-full bg-teal-700 px-1 text-xs text-white">{chatUnread}</span>}</Link>
-            {userBalance !== null && <Link to="/account" title="Баланс" aria-label={`Баланс: ${userBalance.toLocaleString('ru-RU')} ₽`} className="inline-flex h-10 items-center gap-1 whitespace-nowrap rounded-xl bg-teal-50 px-2 text-xs font-semibold tabular-nums text-teal-800 hover:bg-teal-100 sm:text-sm">
-              <Wallet size={16}/><span>{userBalance.toLocaleString('ru-RU')} ₽</span>
+            <AnimatedLink to="/garage" label="Гараж" icon={GarageIcon} tone="13,148,136" iconMotion={wiggle('#0d9488')}/>
+            <span className="relative">
+              <AnimatedLink to="/bonus" label="Бонусы" icon={Gift} tone="16,185,129" iconClass="text-emerald-600"
+                iconMotion={{ rest: { rotate: 0, scale: 1 }, hover: { rotate: 360, scale: 1.2 } }}/>
+              <AnimatePresence>{pointsEarned && <motion.span data-testid="header-points-earned" className="pointer-events-none absolute left-1/2 top-full z-50 -translate-x-1/2 whitespace-nowrap rounded-full bg-emerald-500 px-2 py-0.5 text-xs font-black text-white shadow-lg shadow-emerald-500/40"
+                initial={{ opacity: 0, y: -4, scale: 0.7 }} animate={{ opacity: [0, 1, 1, 0], y: [-4, -14, -22, -34], scale: 1 }} exit={{ opacity: 0 }} transition={{ duration: 3.6, times: [0, 0.12, 0.7, 1], ease: 'easeOut' }}>
+                +{pointsEarned.toLocaleString('ru-RU')} баллов</motion.span>}</AnimatePresence>
+            </span>
+            <AnimatedLink to="/news" label="Новости" icon={Newspaper} tone="59,130,246" labelClass="hidden sm:inline"
+              iconMotion={{ rest: { y: 0, color: '#475569' }, hover: { y: [0, -4, 0, -4, 0], color: '#3b82f6' } }}/>
+            <AnimatedLink to="/contact" label="Связь" icon={MessageCircle} tone="13,148,136" labelClass="hidden sm:inline" iconMotion={wiggle('#0d9488')}>
+              {chatUnread > 0 && <span data-testid="contact-unread-badge" className={countBadge + ' bg-rose-500'}>{chatUnread > 9 ? '9+' : chatUnread}</span>}
+            </AnimatedLink>
+            {userBalance !== null && <Link to="/account" title="Баланс" data-testid="header-balance" aria-label={`Баланс: ${userBalance.toLocaleString('ru-RU')} ₽`}>
+              <motion.span whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.97 }} className="inline-flex h-10 items-center gap-1 whitespace-nowrap rounded-xl border border-teal-200/60 bg-gradient-to-r from-teal-50 to-emerald-50 px-2 text-xs font-bold tabular-nums text-teal-800 sm:text-sm">
+                <Wallet size={16} className="text-teal-500"/><span>{userBalance.toLocaleString('ru-RU')} ₽</span>
+              </motion.span>
             </Link>}
-            <Link to="/cart" data-testid="header-cart-link" title="Корзина" aria-label={`Корзина${cartCount ? `: ${cartCount}` : ''}`} className={actionStyle}>
-              <span className="relative"><ShoppingCart size={19}/>
-                {cartCount > 0 && <span data-testid="header-cart-count" className={countBadge + ' bg-teal-700'}>{cartCount > 99 ? '99+' : cartCount}</span>}
-              </span><span className="hidden 2xl:inline">Корзина</span>
-            </Link>
+            <MiniCart/>
             <ProfileMenu key={location.key} logout={logout} notifications={notificationCount} credit={creditInfo}/>
         </> : <Link to="/login" data-testid="login-link" className="ml-auto rounded-xl bg-teal-700 px-5 py-2 text-sm font-semibold text-white hover:bg-teal-800">Войти</Link>}
       </div>

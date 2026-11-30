@@ -43,3 +43,15 @@ body:has(.av-admin-header) main {background:#f5f8f7}
 @media(min-width:1051px) {
 .av-control-tabs a {flex:1 0 auto;text-align:center}
 }
+
+/* Mobile admin: existing panels rendered inside the phone shell */
+.av-mobile-legacy { -webkit-overflow-scrolling: touch; }
+.av-mobile-legacy .flex:not(.flex-col):not(.flex-nowrap):not(.inline-flex) { flex-wrap: wrap; }
+.av-mobile-legacy .grid { min-width: 0; }
+.av-mobile-legacy [class*="p-6"], .av-mobile-legacy [class*="p-8"] { padding: 1rem; }
+.av-mobile-legacy table { min-width: 100%; }
+.av-mobile-legacy .recharts-responsive-container { max-width: 100%; }
+.av-mobile-features [data-testid="admin-features-page"] { min-height: 0; }
+.av-mobile-features [data-testid="admin-features-page"] > div { padding-top: 1rem; }
+.av-mobile-features [data-testid="admin-features-page"] h1 { font-size: 1.75rem; }
+.av-mobile-features [data-testid="admin-features-page"] > div > p:first-child { display: none; }

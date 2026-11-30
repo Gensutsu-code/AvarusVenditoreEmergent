@@ -36,9 +36,9 @@ export const MiniCart = () => {
       onMouseLeave={() => setOpen(false)}
       data-testid="mini-cart"
     >
-      <Link to="/cart" data-testid="cart-link">
+      <Link to="/cart" data-testid="cart-link" aria-label={`Корзина${cartCount ? `: ${cartCount}` : ''}`}>
         <motion.div
-          className="flex items-center gap-2 px-3 py-2 rounded-xl cursor-pointer relative"
+          className="flex h-10 items-center gap-2 px-2 rounded-xl cursor-pointer relative"
           initial="rest"
           whileHover="hover"
           whileTap={{ scale: 0.95 }}
@@ -55,7 +55,7 @@ export const MiniCart = () => {
             <ShoppingCart className="w-5 h-5" />
           </motion.div>
           <motion.span
-            className="hidden lg:inline text-sm font-medium"
+            className="hidden 2xl:inline text-sm font-medium"
             variants={{ rest: { color: '#475569' }, hover: { color: '#f97316' } }}
           >
             Корзина
@@ -65,7 +65,8 @@ export const MiniCart = () => {
               initial={{ scale: 0 }}
               animate={{ scale: 1 }}
               variants={{ rest: { scale: 1 }, hover: { scale: 1.2 } }}
-              className="absolute -top-1 -right-1 lg:relative lg:top-0 lg:right-0 lg:ml-1 bg-gradient-to-r from-orange-500 to-red-500 text-white text-xs w-5 h-5 flex items-center justify-center font-bold rounded-full shadow-lg"
+              data-testid="header-cart-count"
+              className="absolute -top-1 -right-1 2xl:relative 2xl:top-0 2xl:right-0 2xl:ml-1 bg-gradient-to-r from-orange-500 to-red-500 text-white text-xs w-5 h-5 flex items-center justify-center font-bold rounded-full shadow-lg"
             >
               {cartCount}
             </motion.span>
