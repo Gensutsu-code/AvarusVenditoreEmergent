@@ -1,0 +1,47 @@
+{
+  "summary": "v23 testing on the preview DB 'truckparts': crypto removal (backend and frontend), new 'Программы лояльности' admin tab, assigning partner status, and a full admin panel walkthrough at 1355px. Backend: 10/10 checks in tests/test_crypto_removed_v23.py pass. All 6 crypto endpoints return 404/405. Top-up with method crypto returns 400. An order or cart preview with payment_method crypto, or with a crypto part in payment_parts, returns 400 'Способ оплаты недоступен'. Payment settings (public and admin) have no crypto_* keys, and /api/terms has no 'криптовал'. Frontend: /cart shows only Наличные and Банковская карта (plus balance); the /account top-up modal shows only Карта; the /orders surcharge modal offers only balance and card; an old crypto order shows 'Оплата: не указан'. Loyalty: the tab order is correct, 'Оплата и условия' has no loyalty sub-tab, all 3 views and all 5 club tabs render, the legacy URL redirects correctly, and the CRM 'Партнёрский доступ' link opens the right client. Partner assign: enabled user@demo.com in the UI, part-user@demo.com/demo123 opened /partner, then disabled again (part- login now 401). Walkthrough: about 50 admin URLs opened with no crashes, no JS errors and no 4xx/5xx API calls. Order search, status filter, pagination and opening order details all work. Remaining problems: a 'крипта' label left in admin payment settings, an empty 'Оплата:' line on old crypto orders in the admin order card, no server-side whitelist of payment methods, the card surcharge flow is a dead end (older bug, not new), and slow overview / Оплата заказов pages.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/orders, POST /api/cart/preview (routes/orders.py _compute_order_pricing)", "issue": "Only the value 'crypto' is blocked. Any other unknown payment_method (for example 'usdt') is accepted: cart/preview returned 200 with a full quote. card_enabled/cash_enabled/balance_enabled are not checked on the server either. Fix: whitelist {cash, card, balance, mixed(parts: cash/card/balance), deferral} and respect the *_enabled settings."},
+      {"endpoint": "GET /api/admin/staff", "issue": "Takes about 5s for 1KB of data because of sequential N+1 per-manager stats (_manager_stats and _payout_summary in a loop). The admin Обзор page stays on 'Загрузка очереди…' for about 8s."},
+      {"endpoint": "db.notifications (ADMIN)", "issue": "8 old admin notifications still contain '...(криптовалюта)'. They are not in the latest 100, so they are not visible by default, but they are still stored. 14 failed crypto top-up transactions have the description 'Пополнение криптовалютой (eth)'; the UI hides it because method startswith 'crypto'."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "components/admin/PaymentsTab.js:148", "issue": "The section title is still 'Отложенная оплата (карта/крипта)' at /admin?sub=terms&view=payments&detail=methods. The user asked for crypto to be removed everywhere. Change it to 'Отложенная оплата (карта)'.", "selector": "h3 'Отложенная оплата'", "priority": "HIGH"},
+      {"component": "pages/AdminOrdersPage.js:703-705 (expanded order card)", "issue": "For old crypto orders (81) and 'mixed' orders, PAYMENT_METHODS has no label and filter(Boolean) drops it, so the line shows just 'Оплата:' with nothing after it. Reproduce: /admin/orders?sub=orders&orderId=1c2473f7-14ed-4eca-9125-b23323aea8c9. Expected: 'Оплата: не указан' (the user's choice). Also add a 'mixed' label ('Смешанная').", "selector": "text=Оплата:", "priority": "MEDIUM"},
+      {"component": "pages/OrdersPage.js PAYMENT_METHOD_LABELS", "issue": "Only cash, card and balance have labels, so 'mixed' (25 orders) and 'deferral' (18 orders) also show 'Оплата: не указан'.", "selector": "text=Оплата: не указан", "priority": "LOW"}
+    ],
+    "integration_issues": [
+      {"flow": "Client surcharge payment by card (/orders surcharge modal → Карта)", "issue": "OrdersPage navigates to /checkout?order_id=...&additional_payment=...&method=card, but App.js redirects /checkout to /cart, so the card path for a surcharge is a dead end. This is an older bug (present in earlier commits), not caused by v23.", "affected_selectors": ["surcharge modal card button"]}
+    ],
+    "design_issues": [
+      {"screen": "Оплата и условия → Способы оплаты cards", "issues": ["The hint 'меняется во вкладке «Скидки и акции»' is out of date: the tab is now Каталог и цены → Скидки и промокоды → За способ оплаты. Make it a link."]},
+      {"screen": "/admin/orders?sub=payments and ?sub=shipments", "issues": ["Shows only 'Загрузка' for 3.5s or more before the content appears (about 9s in total)."]},
+      {"screen": "Admin search (Ctrl+K)", "issues": ["The query 'крипт' returns unrelated fuzzy matches (Настройки клиентов, Гараж...). Harmless, but noisy."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_crypto_removed_v23.py", "/app/test_reports/pytest/crypto_v23.xml"],
+  "action_items": [
+    "PaymentsTab.js:148: remove '/крипта' from 'Отложенная оплата (карта/крипта)'.",
+    "AdminOrdersPage.js:704: show 'не указан' when the method is unknown, and add a 'mixed' label (optionally also on the client OrdersPage for mixed/deferral).",
+    "Server-side whitelist of payment_method in _compute_order_pricing, also enforcing the *_enabled flags.",
+    "(Optional) Clean the '(криптовалюта)' text in the 8 stored admin notifications and the 14 failed top-up descriptions, if the 'убрать отовсюду' choice should cover stored data.",
+    "Fix the dead-end card surcharge flow (/checkout redirects to /cart). Older bug.",
+    "Speed up GET /api/admin/staff (batch or aggregate per-manager stats)."
+  ],
+  "critical_code_review_comments": [
+    "routes/orders.py:416 blocks 'crypto' by name instead of allowing a list of known methods; this does not protect against other unknown or disabled methods.",
+    "routes/staff.py list_staff: sequential awaits per manager (N+1), 5s.",
+    "The PartnerAdminPanel update_member upsert permanently sets ever_partner=True and adds 1 to access_epoch. This is expected, but it means a test toggle leaves a record behind (the tester removed its own record).",
+    "credentials note (test_credentials.md) says top-ups are confirmed in 'admin -> payments -> Предоплата'. They are now in CRM → Баланс и пополнения; the Предоплата tab only has the settings."
+  ],
+  "updated_files": ["/app/backend/tests/test_crypto_removed_v23.py"],
+  "success_rate": {"backend": "100% (10/10 crypto checks; 1 extra finding: no payment-method whitelist)", "frontend": "about 92% (loyalty, partner assign and walkthrough pass; 2 crypto/label leftovers)"},
+  "seed_data_creation": "None. Temporary changes, all restored: added 1 product to the carts of test.client@avarus.ru and user@demo.com and removed it. Enabled, then disabled, partner access for user@demo.com: users.reward_system is back to None, and the partner_members record created by the test (_id 65fab4bf-5637-49c0-96a5-4f9f54ca2828, which did not exist before) was deleted by exact _id. No orders or top-ups were created; all crypto order attempts were rejected with 400. One login with part-user@demo.com while it was enabled, one after it was disabled, and 11 logins with a non-existent e-mail for the rate-limit check.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run: cd /app/backend && python -m pytest tests/test_crypto_removed_v23.py -p no:xdist --noconftest -o addopts=''. Use --noconftest because tests/conftest.py logs in as admin with TEST_ADMIN_PASSWORD, which is not set. The test signs JWTs {user_id, auth_version} with JWT_SECRET. user@demo.com has an overdue deferral debt, so POST /orders returns 403 before the payment check; use test.client@avarus.ru for order tests. In Playwright, wait_until='networkidle' never settles; use 'load' plus a timeout. Crypto order samples: user@demo.com order 1c2473f7-14ed-4eca-9125-b23323aea8c9."
+}

@@ -444,3 +444,10 @@ Owner reported the admin panel was very slow to load. Root cause: `GET /api/admi
 - Promo banner always mint (#e8f7f0 / #173b32); category art mapped by id/slug/name keywords (lib/categoryArt.js); header search fixed 165px at xl; cart/individual-price contexts skip API calls in partner session.
 - Preview env reverted: DB_NAME="truckparts", OUTBOUND_SANDBOX removed (outbound_guard.py inert unless set). Test DB truckparts_v22_preview kept on Atlas for future checks.
 - Open: native date inputs in partner earnings; real category names needed for illustrations (current categories are test names).
+
+## 2026-11-30 · Crypto payment removed + loyalty tab
+- Deleted backend routes/payments.py, routes/crypto_payments.py, crypto wallets/settings endpoints, crypto top-up; orders reject payment_method 'crypto'; payment settings hide crypto_*; startup removes crypto from stored terms. 6 pending crypto top-ups rejected (preview DB truckparts).
+- Frontend: CryptoPaymentModal/CryptoSettingsTab deleted; crypto removed from cart, orders, account top-up, admin payments, adjustments, wallets, search; old crypto orders show 'не указан'.
+- /admin new top tab 'Программы лояльности' (sub=loyalty: programs/promo/club) next to Администрирование; legacy terms&view=loyalty links redirect.
+- Testing iteration_130: crypto backend 10/10, loyalty + partner assign + ~50 admin URLs pass.
+- Open: server-side payment method whitelist & *_enabled check; /admin/staff N+1 (slow Обзор); card surcharge flow dead end (/checkout redirects to /cart); old admin notifications text mentions crypto; outdated hint «Скидки и акции» in payment cards.

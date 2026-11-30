@@ -30,7 +30,7 @@ const ORDER_DOCUMENTS = [
   { path: 'receipt/pdf', label: 'Чек', format: 'pdf' },
 ];
 const INVOICE_DOCUMENTS = ORDER_DOCUMENTS.filter(doc=>doc.path.startsWith('invoice/'));
-const PAYMENT_METHODS = { cash: 'Наличные', card: 'Карта', balance: 'С баланса', deferral: 'В отсрочку' };
+const PAYMENT_METHODS = { cash: 'Наличные', card: 'Карта', balance: 'С баланса', mixed: 'Смешанная', deferral: 'В отсрочку' };
 const PAYMENT_STATUSES = { paid: 'Оплачен', awaiting_payment: 'Ожидает оплаты', pending: 'Ожидает оплаты', awaiting_confirmation: 'Ожидает подтверждения' };
 
 const QUEUE_LABELS = {
@@ -701,7 +701,7 @@ export default function AdminOrdersPage({ mode = 'orders', orderId = '', returnI
                                 </div>}
                                 {order.comment && <p className="text-sm text-slate-700 md:col-span-3">Комментарий: {order.comment}</p>}
                                 {(order.payment_method || order.payment_status) && <p className="text-sm text-slate-700 md:col-span-3">
-                                  Оплата: {[PAYMENT_METHODS[order.payment_method], PAYMENT_STATUSES[order.payment_status]].filter(Boolean).join(' · ')}
+                                  Оплата: {[PAYMENT_METHODS[order.payment_method] || 'не указан', PAYMENT_STATUSES[order.payment_status]].filter(Boolean).join(' · ')}
                                 </p>}
                               </div>
                             )}

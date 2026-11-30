@@ -145,7 +145,7 @@ export const PaymentsTab = ({
           <div className={`p-5 rounded-xl ${isDark ? 'bg-zinc-800/50 border border-zinc-700/50 backdrop-blur-sm' : 'border border-zinc-200 bg-white'}`}>
             <div className="flex items-center justify-between mb-3">
               <div>
-                <h3 className={`font-semibold ${isDark ? 'text-zinc-100' : ''}`}>Отложенная оплата (карта/крипта)</h3>
+                <h3 className={`font-semibold ${isDark ? 'text-zinc-100' : ''}`}>Отложенная оплата (карта)</h3>
                 <p className={`text-xs ${isDark ? 'text-zinc-500' : 'text-zinc-500'}`}>Разрешить оформлять заказ с оплатой позже; неоплаченный заказ отменяется по истечении срока</p>
               </div>
               <Switch

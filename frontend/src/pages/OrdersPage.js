@@ -34,7 +34,9 @@ const STATUS_COLORS = {
 const PAYMENT_METHOD_LABELS = {
   cash: 'наличными при получении',
   card: 'банковской картой',
-  balance: 'с баланса'
+  balance: 'с баланса',
+  mixed: 'смешанная',
+  deferral: 'в отсрочку'
 };
 
 export default function OrdersPage() {
