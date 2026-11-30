@@ -18,7 +18,6 @@ import { toast } from 'sonner';
 import { trackClick } from '../utils/tracker';
 import { getCartUpsell } from '../utils/productHelpers';
 import { RewardPreviewBar } from '../components/RewardPreviewBar';
-import CryptoPaymentModal from '../components/CryptoPaymentModal';
 import { DeliveryBadge } from '../components/DeliveryBadge';
 import { useRegion } from '../context/RegionContext';
 
@@ -37,7 +36,6 @@ const CONFETTI = Array.from({ length: 20 }, (_, i) => ({
 const PAYMENT_METHODS = [
   { id: 'cash', label: 'Наличные', desc: 'Оплата при получении', icon: Banknote },
   { id: 'card', label: 'Банковская карта', desc: 'Перевод по реквизитам, чек + подтверждение', icon: CreditCard },
-  { id: 'crypto', label: 'Криптовалюта', desc: 'USDT/USDC через MetaMask', icon: Wallet },
 ];
 const METHOD_NAME = { balance: 'Баланс', card: 'Карта', cash: 'Наличные' };
 
@@ -53,8 +51,8 @@ export default function CartPage() {
   const [delivery, setDelivery] = useState({ min_free_delivery: 5000, delivery_price: 500, delivery_enabled: true });
   const { computeDelivery, region: clientRegion } = useRegion();
   const [paymentSettings, setPaymentSettings] = useState({
-    card_adjustment: 0, crypto_adjustment: 0, cash_adjustment: 0, balance_adjustment: 0,
-    card_enabled: true, crypto_enabled: true, cash_enabled: true, balance_enabled: true,
+    card_adjustment: 0, cash_adjustment: 0, balance_adjustment: 0,
+    card_enabled: true, cash_enabled: true, balance_enabled: true,
     deferred_payment_enabled: false, deferred_payment_hours: 24,
   });
   const [prepaymentSettings, setPrepaymentSettings] = useState({ prepayment_enabled: true });
@@ -85,8 +83,6 @@ export default function CartPage() {
   const [agreedToTerms, setAgreedToTerms] = useState(true);
   const [showTermsModal, setShowTermsModal] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [showCryptoModal, setShowCryptoModal] = useState(false);
-  const [cryptoPaymentAmount, setCryptoPaymentAmount] = useState(0);
   const [orderId, setOrderId] = useState(null);
   const [cdReq, setCdReq] = useState(null);
   const [cdModalOpen, setCdModalOpen] = useState(false);
@@ -106,7 +102,6 @@ export default function CartPage() {
       setPaymentSettings(r.data);
       if (r.data.cash_enabled !== false) setPaymentMethod('cash');
       else if (r.data.card_enabled !== false) setPaymentMethod('card');
-      else if (r.data.crypto_enabled !== false) setPaymentMethod('crypto');
     }).catch(() => {});
     axios.get(`${API}/prepayment-settings`).then(r => setPrepaymentSettings(r.data)).catch(() => {});
     axios.get(`${API}/terms`).then(r => setTermsSections(r.data.sections || [])).catch(() => {});
@@ -314,7 +309,7 @@ export default function CartPage() {
   const creditAvailable = creditInfo ? (creditInfo.available || 0) : 0;
   const canPayWithDeferral = creditApproved && creditAvailable >= finalTotal;
   const deferredEnabled = paymentSettings.deferred_payment_enabled;
-  const showPayLater = deferredEnabled && !mixedMode && !payWithBalance && !payWithDeferral && (paymentMethod === 'card' || paymentMethod === 'crypto');
+  const showPayLater = deferredEnabled && !mixedMode && !payWithBalance && !payWithDeferral && paymentMethod === 'card';
 
   // ----- Free-delivery celebration -----
   const freeDeliveryReached = !pickup && delivery.delivery_enabled && delivery.min_free_delivery > 0 && goodsAfterIndividual >= delivery.min_free_delivery;
@@ -361,24 +356,6 @@ export default function CartPage() {
     return response;
   };
 
-  const handleCryptoSuccess = async (txHash) => {
-    setShowCryptoModal(false);
-    try {
-      const expectedPts = await fetchExpectedPoints();
-      const res = await sendOrder({ ...form, payment_method: 'crypto', crypto_tx_hash: txHash, pay_delivery_with_points: deliveryPaidWithPoints, promo_code: promoInfo?.code || undefined });
-      setOrderId(res.data.id);
-      await fetchCart();
-      setCdReq(null);
-      clearPromo();
-      refreshIndividualPrices();
-      emitPointsEarned(expectedPts);
-      toast.success('Заказ оплачен криптовалютой!');
-      navigate('/orders');
-    } catch (err) {
-      toast.error(err.response?.data?.detail || 'Оплата прошла, но ошибка создания заказа. Свяжитесь с поддержкой.');
-    }
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!mixedMode && !payWithBalance && !payWithDeferral && !isMethodEnabled(paymentMethod)) { toast.error('Выберите доступный способ оплаты'); return; }
@@ -411,14 +388,6 @@ export default function CartPage() {
         return;
       }
 
-      // Crypto with immediate payment (no pay-later): open modal first
-      if (paymentMethod === 'crypto' && !payWithBalance && !payWithDeferral && !payLater) {
-        setCryptoPaymentAmount(finalTotal);
-        setShowCryptoModal(true);
-        setLoading(false);
-        return;
-      }
-
       const res = await sendOrder({
         ...form,
         payment_method: payWithDeferral ? 'deferral' : (payWithBalance ? 'balance' : paymentMethod),
@@ -437,7 +406,6 @@ export default function CartPage() {
       if (payWithDeferral) toast.success('Заказ оформлен в отсрочку!');
       else if (payWithBalance) toast.success('Заказ оплачен с баланса!');
       else if (paymentMethod === 'card') toast.success('Заказ создан! Реквизиты для оплаты в «Мои заказы»');
-      else if (paymentMethod === 'crypto' && payLater) toast.success('Заказ создан! Оплатите криптовалютой в «Мои заказы»');
       else toast.success('Заказ оформлен!');
       navigate('/orders');
     } catch (err) {
@@ -697,7 +665,7 @@ export default function CartPage() {
                 )}
               </div>
 
-              {/* Pay-later toggle for card/crypto */}
+              {/* Pay-later toggle for card */}
               {showPayLater && (
                 <div onClick={() => setPayLater(v => !v)} className={`mt-3 w-full flex items-center justify-between gap-3 p-3.5 rounded-xl border-2 cursor-pointer transition-colors ${payLater ? 'bg-indigo-50 border-indigo-300' : 'bg-white border-slate-200 hover:border-slate-300'}`} data-testid="pay-later-toggle">
                   <span className="flex items-center gap-2 text-sm font-semibold text-slate-700"><Clock className="w-4 h-4 text-indigo-500" />Оплатить позже (в течение {paymentSettings.deferred_payment_hours} ч)</span>
@@ -911,7 +879,7 @@ export default function CartPage() {
               </p>}
               <Button type="submit" disabled={loading || !agreedToTerms || (!pv) || (!mixedMode && !payWithBalance && !payWithDeferral && !isMethodEnabled(paymentMethod)) || (mixedMode && mixedMethods.length !== 2)} className={`w-full font-bold uppercase tracking-wide h-14 rounded-2xl text-base transition-all duration-200 active:scale-[0.98] ${(agreedToTerms && !(mixedMode && mixedMethods.length !== 2)) ? 'bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white shadow-lg shadow-teal-500/25 hover:shadow-xl hover:shadow-teal-500/30' : 'bg-slate-200 text-slate-400 cursor-not-allowed'}`} data-testid="place-order-btn">
                 {loading && <Loader2 className="w-5 h-5 animate-spin mr-2 inline" />}
-                {loading ? 'Оформление...' : mixedMode ? 'Оформить заказ' : payWithDeferral ? 'Оформить в отсрочку' : payWithBalance ? 'Оплатить с баланса' : (paymentMethod === 'crypto' && !payLater) ? 'Перейти к оплате' : 'Оформить заказ'}
+                {loading ? 'Оформление...' : mixedMode ? 'Оформить заказ' : payWithDeferral ? 'Оформить в отсрочку' : payWithBalance ? 'Оплатить с баланса' : 'Оформить заказ'}
               </Button>
             </div>
           </div>
@@ -963,7 +931,6 @@ export default function CartPage() {
       </Dialog>
     </div>
 
-    <CryptoPaymentModal open={showCryptoModal} onClose={() => setShowCryptoModal(false)} orderId={orderId} amountRub={cryptoPaymentAmount} onSuccess={handleCryptoSuccess} />
     </>
   );
 }

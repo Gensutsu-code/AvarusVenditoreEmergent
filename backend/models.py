@@ -259,7 +259,7 @@ class OrderCreate(BaseModel):
     comment: Optional[str] = None
     payment_method: Optional[str] = "cash"
     pay_with_balance: Optional[bool] = False
-    pay_later: Optional[bool] = False  # deferred card/crypto: place order now, pay within admin window
+    pay_later: Optional[bool] = False  # deferred card: place order now, pay within admin window
     payment_parts: Optional[List[dict]] = None  # mixed payment: [{method, amount}], max 2, no deferral
     pay_delivery_with_points: Optional[bool] = False  # cover delivery fee with bonus points
     use_cashback: Optional[float] = 0  # cashback (₽) to spend on this order
@@ -370,10 +370,8 @@ class DiscountSettingsUpdate(BaseModel):
 
 class PaymentMethodSettings(BaseModel):
     card_discount: float = 0
-    crypto_discount: float = 0
     cash_discount: float = 0
     card_enabled: bool = True
-    crypto_enabled: bool = True
     cash_enabled: bool = True
 
 class TelegramSettings(BaseModel):
@@ -431,10 +429,3 @@ class PartnerBrand(BaseModel):
     image_url: str = ""
     link: str = ""
     order: int = 0
-
-# ==================== PAYMENT MODELS ====================
-
-class CryptoPaymentCreate(BaseModel):
-    order_id: str
-    chain: str
-    tx_hash: str

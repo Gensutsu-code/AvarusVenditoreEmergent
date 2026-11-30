@@ -6,7 +6,7 @@ import ConfirmStoreOrder from './ConfirmStoreOrder';
 import {ChangesTable} from './SettingsReview';
 import {settingsChanges} from '../../lib/settingsReview';
 
-export const PARTNER_ADMIN_URL = '/admin?sub=terms&view=loyalty&detail=club';
+export const PARTNER_ADMIN_URL = '/admin?sub=loyalty&view=club';
 const sections = [
   ['rules', 'Условия клуба', SlidersHorizontal], ['members', 'Доступ клиентов', Users],
   ['orders', 'Заказы', ReceiptText], ['payouts', 'Вывод средств', Banknote], ['ledger', 'История начислений', History],

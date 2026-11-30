@@ -14,9 +14,7 @@ router = APIRouter(tags=["balance"])
 
 class TopupRequest(BaseModel):
     amount: float
-    method: str  # 'card' or 'crypto'
-    crypto_chain: Optional[str] = None  # eth, bsc, base, trc
-    tx_hash: Optional[str] = None  # for crypto payments
+    method: str  # 'card'
 
 
 class BalanceTransaction(BaseModel):
@@ -80,28 +78,21 @@ async def topup_balance(data: TopupRequest, user=Depends(get_current_user)):
         raise HTTPException(status_code=400, detail=f"Минимальная сумма пополнения: {min_amount}₽")
     if data.amount > max_amount:
         raise HTTPException(status_code=400, detail=f"Максимальная сумма пополнения: {max_amount}₽")
-    if data.method not in ("card", "crypto"):
+    if data.method != "card":
         raise HTTPException(status_code=400, detail="Неизвестный способ пополнения")
     if await db.balance_transactions.count_documents({"user_id": user["id"], "type": "topup", "status": "pending"}) >= MAX_PENDING_TOPUPS:
         raise HTTPException(status_code=400, detail="У вас уже есть необработанные заявки на пополнение. Дождитесь их подтверждения.")
 
-    is_crypto = data.method == "crypto"
-    chain = (data.crypto_chain or "eth").lower()
-    wallet_address = ""
-    if is_crypto:
-        wallets = ((await db.settings.find_one({"key": "crypto_wallets"}, {"_id": 0})) or {}).get("value", {})
-        wallet_address = wallets.get(f"{chain}_address", "")
     transaction = {
         "id": str(uuid.uuid4()),
         "user_id": user["id"],
         "type": "topup",
         "amount": round(data.amount, 2),
-        "method": f"crypto_{chain}" if is_crypto else "card",
+        "method": "card",
         "status": "pending",
-        "tx_hash": (data.tx_hash or "").strip()[:128] or None if is_crypto else None,
         "requisites": None,
         "created_at": datetime.now(timezone.utc).isoformat(),
-        "description": f"Пополнение криптовалютой ({chain.upper()})" if is_crypto else "Пополнение картой",
+        "description": "Пополнение картой",
     }
     await db.balance_transactions.insert_one(dict(transaction))
     await db.notifications.insert_one({
@@ -109,7 +100,7 @@ async def topup_balance(data: TopupRequest, user=Depends(get_current_user)):
         "user_id": "ADMIN",
         "type": "balance_topup",
         "title": "Заявка на пополнение баланса",
-        "message": f"Клиент {user.get('name') or user.get('email')} хочет пополнить баланс на {transaction['amount']}₽ ({'криптовалюта' if is_crypto else 'карта'})",
+        "message": f"Клиент {user.get('name') or user.get('email')} хочет пополнить баланс на {transaction['amount']}₽ (карта)",
         "link": "/admin",
         "read": False,
         "created_at": datetime.now(timezone.utc).isoformat()
@@ -118,20 +109,8 @@ async def topup_balance(data: TopupRequest, user=Depends(get_current_user)):
         "transaction_id": transaction["id"],
         "status": "pending",
         "amount": transaction["amount"],
-        "wallet_address": wallet_address,
-        "message": "Заявка создана. Переведите средства на указанный адрес — баланс пополнится после подтверждения администратором."
-        if is_crypto else "Заявка создана. Реквизиты для перевода придут в уведомлении и появятся в истории баланса.",
+        "message": "Заявка создана. Реквизиты для перевода придут в уведомлении и появятся в истории баланса.",
     }
-
-
-@router.post("/user/balance/confirm-crypto")
-async def confirm_crypto_topup(transaction_id: str, tx_hash: str, user=Depends(get_current_user)):
-    """The client attaches the transaction hash to his request; the admin still confirms it."""
-    t = await _pending_topup(transaction_id)
-    if t["user_id"] != user["id"]:
-        raise HTTPException(status_code=404, detail="Заявка не найдена или уже обработана")
-    await db.balance_transactions.update_one({"id": transaction_id, "status": "pending"}, {"$set": {"tx_hash": tx_hash.strip()[:128]}})
-    return {"status": "pending", "amount": t["amount"], "message": "Номер транзакции сохранён. Баланс пополнится после подтверждения администратором."}
 
 
 class TopupRequisites(BaseModel):
@@ -385,7 +364,7 @@ async def admin_debit_balance(user_id: str, body: AdminBalanceAdjust, user=Depen
 # ==================== ORDER REFUNDS ====================
 
 def order_paid_amount(order: dict) -> float:
-    """Money really received for the order: balance part + confirmed card / crypto / repaid deferral."""
+    """Money really received for the order: balance part + confirmed card / repaid deferral."""
     from_balance = float(order.get("paid_from_balance") or 0)
     if order.get("payment_status") != "paid":
         return round(from_balance, 2)

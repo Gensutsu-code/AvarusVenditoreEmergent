@@ -37,7 +37,6 @@ import {
   LogsTab,
   BonusTab
 } from '../components/admin';
-import { TopupWalletFields } from '../components/admin/DiscountsTab';
 import NewsTab from '../components/admin/NewsTab';
 import { SiteNotificationsTab } from '../components/admin/SettingsTab';
 import AdminWarehousePage from './AdminWarehousePage';
@@ -207,13 +206,12 @@ export default function AdminPage({ section = 'products', crmView, bonusView, no
   // User details expansion
   const [expandedUserId, setExpandedUserId] = useState(null);
   const [paymentSettings, setPaymentSettings] = useState({ 
-    card_discount: 0, crypto_discount: 0, cash_discount: 0,
-    card_enabled: true, crypto_enabled: true, cash_enabled: true
+    card_discount: 0, cash_discount: 0,
+    card_enabled: true, cash_enabled: true
   });
   const [newsList, setNewsList] = useState([]);
   const [editingNews, setEditingNews] = useState(null);
   const [newsForm, setNewsForm] = useState({ title: '', content: '', image_url: '' });
-  const [cryptoWallets, setCryptoWallets] = useState(null);
   const [userDetails, setUserDetails] = useState(null);
   const [loadingUserDetails, setLoadingUserDetails] = useState(false);
   
@@ -278,7 +276,6 @@ export default function AdminPage({ section = 'products', crmView, bonusView, no
     if (section === 'terms' && !refresh) load('/admin/terms', data => setTermsSections(data?.sections || []));
     if (section === 'promo' && !refresh) load('/promo-banner', setPromoBanner);
     if (['payments', 'promotions'].includes(section) && !refresh) load('/admin/payment-settings', setPaymentSettings);
-    if (section === 'wallets' && !refresh) load('/admin/crypto-wallets', data => setCryptoWallets(data && !Array.isArray(data) ? data : null));
     if (section === 'payments' && !refresh) load('/admin/prepayment-settings', setPrepaymentSettings);
     if (section === 'notifications' && !refresh) {
       load('/admin/notification-settings', setNotificationSettings);
@@ -923,13 +920,6 @@ export default function AdminPage({ section = 'products', crmView, bonusView, no
       await axios.put(`${API}/admin/payment-settings`, paymentSettings);
       toast.success('Настройки оплаты сохранены');
     } catch (err) { toast.error('Ошибка сохранения'); }
-  };
-
-  const handleSaveCryptoWallets = async () => {
-    try {
-      await axios.put(`${API}/admin/crypto-wallets`, cryptoWallets);
-      toast.success('Кошельки сохранены');
-    } catch (err) { toast.error('Ошибка'); }
   };
 
   // Terms handlers
@@ -1607,12 +1597,7 @@ export default function AdminPage({ section = 'products', crmView, bonusView, no
 
           {/* NEW COMBINED TABS */}
           
-          {/* Payments Tab - combines payment methods, prepayment, crypto */}
-          <TabsContent value="wallets">
-            {cryptoWallets
-              ? <TopupWalletFields cryptoWallets={cryptoWallets} setCryptoWallets={setCryptoWallets} handleSaveCryptoWallets={handleSaveCryptoWallets} />
-              : <p role="status" className="p-5 text-sm text-slate-600">Не удалось загрузить кошельки для пополнения баланса.</p>}
-          </TabsContent>
+          {/* Payments Tab - combines payment methods and prepayment */}
           <TabsContent value="payments" className="p-6">
             <motion.div 
               initial={{ opacity: 0, y: 20 }}
@@ -1659,7 +1644,7 @@ export default function AdminPage({ section = 'products', crmView, bonusView, no
             <DiscountsPromoTab
               isDark={isDark}
               showCart={false}
-              promoLink="/admin?sub=terms&view=loyalty&detail=promo"
+              promoLink="/admin?sub=loyalty&view=promo"
               paymentSlot={
                 <PaymentAdjustmentsSection
                   isDark={isDark}

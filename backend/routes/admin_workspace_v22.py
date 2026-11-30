@@ -205,7 +205,7 @@ async def report_search_misses(start: Optional[date] = Query(None, alias="from")
     return {"from": start, "to": to, "source": source, "page": page, "limit": limit, **stats, "rows": result["rows"]}
 
 SENSITIVE = re.compile(r"password|secret|api.?key|token|card.?number|(?:^|\.)(?:corr_)?account$|last4", re.I)
-HISTORY_FEATURES = set("clients managers admin_carts catalog warehouse warehouses_map delivery parts_finder product_requests discounts promo_codes rewards cart_discounts price_requests orders payments wallets invoice credit returns garage favorites ai_assistant chat communications notifications telegram news promo_banner partners footer terms analytics maintenance".split())
+HISTORY_FEATURES = set("clients managers admin_carts catalog warehouse warehouses_map delivery parts_finder product_requests discounts promo_codes rewards cart_discounts price_requests orders payments invoice credit returns garage favorites ai_assistant chat communications notifications telegram news promo_banner partners footer terms analytics maintenance".split())
 
 
 @router.post("/admin/settings-history")

@@ -413,6 +413,8 @@ async def _compute_order_pricing(data, user, cart, private_context=None):
     payment_settings = await db.settings.find_one({"key": "payment_settings"})
     payment_adjustments = payment_settings.get("value", {}) if payment_settings else {}
     payment_method = data.payment_method or "cash"
+    if payment_method == "crypto" or any((p or {}).get("method") == "crypto" for p in (getattr(data, "payment_parts", None) or [])):
+        raise HTTPException(status_code=400, detail="Способ оплаты недоступен")
     # Get payment adjustment (can be negative for discount or positive for surcharge)
     if getattr(data, 'payment_parts', None):
         payment_adjustment = 0  # mixed payment: no method surcharge/discount
@@ -855,9 +857,9 @@ async def _create_order(data, user, cart, private_context=None, clear_cart_after
         reward_system = reward["system"]
         reward_points = reward["amount"] if reward_system == "points" else 0
 
-        # Deferred card/crypto: order is placed now, payment due within an admin-defined window
+        # Deferred card: order is placed now, payment due within an admin-defined window
         payment_due_date = None
-        if pay_later and not is_deferral and not pay_with_balance and not is_mixed and payment_method in ("card", "crypto"):
+        if pay_later and not is_deferral and not pay_with_balance and not is_mixed and payment_method == "card":
             try:
                 window_hours = int(payment_adjustments.get("deferred_payment_hours", 24) or 24)
             except (TypeError, ValueError):
@@ -920,8 +922,6 @@ async def _create_order(data, user, cart, private_context=None, clear_cart_after
             order_payment_status = "deferred"
         elif has_card:
             order_payment_status = "awaiting_confirmation"
-        elif payment_method == "crypto" and payment_due_date and paid_from_balance < total:
-            order_payment_status = "awaiting_payment"
         elif cash_part > 0:
             order_payment_status = "unpaid"
         elif paid_from_balance >= total and total > 0:
@@ -1344,7 +1344,7 @@ async def get_admin_dashboard(user=Depends(get_current_user)):
     ).sort("stock", 1).limit(12).to_list(12)
     low_stock = [{"id": d.get("id"), "name": d.get("name", ""), "article": d.get("article", ""), "stock": d.get("stock", 0)} for d in low_docs]
 
-    # Orders awaiting payment (card/crypto pending)
+    # Orders awaiting payment (card pending)
     awaiting_docs = await db.orders.find(
         {"payment_status": {"$in": ["awaiting_payment", "awaiting_confirmation"]},
          "status": {"$nin": ["cancelled", "completed", "delivered"]}},
@@ -1546,8 +1546,8 @@ async def pay_additional_amount(order_id: str, payment_data: dict, user=Depends(
         
         return {"message": "Payment successful", "method": "balance", "amount": additional_amount}
     
-    elif payment_method in ["crypto", "card"]:
-        # For crypto/card - return payment info, actual payment handled by checkout flow
+    elif payment_method == "card":
+        # For card - return payment info, actual payment handled by checkout flow
         return {
             "message": "Redirect to payment",
             "action": "redirect_to_checkout",
@@ -1805,7 +1805,7 @@ async def merge_orders(payload: dict, user: dict = Depends(get_current_user)):
             raise HTTPException(status_code=400, detail=f"Order {o['id']} is already completed")
         if st in cancelled_statuses:
             raise HTTPException(status_code=400, detail=f"Заказ {o['id'][:8]} отменён и не может быть объединён")
-        # An in-flight card/crypto payment is tied to a specific requisites/amount — merging
+        # An in-flight card payment is tied to a specific requisites/amount — merging
         # would silently drop it (only the newest order's payment fields survive the merge),
         # orphaning money the client may have already sent (B04).
         if o.get("card_status") in ("awaiting_payment", "receipt_uploaded"):
@@ -1877,7 +1877,7 @@ async def merge_orders(payload: dict, user: dict = Depends(get_current_user)):
         async with txn.start_transaction():
             await db.orders.insert_one(new_order, session=txn)
             await db.merged_orders_archive.insert_many([{**o, "merged_into": new_order["id"]} for o in orders], session=txn)
-            for coll in (db.deferrals, db.balance_transactions, db.stock_movements, db.crypto_payments):
+            for coll in (db.deferrals, db.balance_transactions, db.stock_movements):
                 await coll.update_many({"order_id": {"$in": order_ids}}, {"$set": {"order_id": new_order["id"]}}, session=txn)
             # Narrowly filtered to exactly the order_ids the admin picked for this merge (explicit action).
             await db.orders.delete_many({"id": {"$in": order_ids}}, session=txn)

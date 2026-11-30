@@ -47,8 +47,6 @@ export default function AccountPage() {
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [topupAmount, setTopupAmount] = useState('');
   const [topupMethod, setTopupMethod] = useState('card');
-  const [cryptoChain, setCryptoChain] = useState('eth');
-  const [cryptoWallets, setCryptoWallets] = useState({});
   const [prepaymentSettings, setPrepaymentSettings] = useState({});
   const [topupLoading, setTopupLoading] = useState(false);
 
@@ -73,7 +71,6 @@ export default function AccountPage() {
     
     fetchBalance();
     fetchPrepaymentSettings();
-    fetchCryptoWallets();
   }, [user, authLoading, navigate]);
 
   useEffect(() => {
@@ -105,13 +102,6 @@ export default function AccountPage() {
     } catch (err) { console.error(err); }
   };
 
-  const fetchCryptoWallets = async () => {
-    try {
-      const res = await axios.get(`${API}/crypto-wallets`);
-      setCryptoWallets(res.data);
-    } catch (err) { console.error(err); }
-  };
-
   const handleTopup = async () => {
     const amount = parseFloat(topupAmount);
     if (!amount || amount < (prepaymentSettings.min_topup_amount || 500)) {
@@ -127,8 +117,7 @@ export default function AccountPage() {
     try {
       const res = await axios.post(`${API}/user/balance/topup`, {
         amount,
-        method: topupMethod,
-        crypto_chain: topupMethod === 'crypto' ? cryptoChain : null
+        method: topupMethod
       });
       
       toast.success(res.data.message);
@@ -628,7 +617,7 @@ export default function AccountPage() {
 
             <div>
               <Label className="text-xs font-bold uppercase text-slate-500 mb-3 block">Способ оплаты</Label>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3">
                 <motion.button
                   onClick={() => setTopupMethod('card')}
                   className={`p-4 rounded-xl border flex flex-col items-center gap-2 transition-all duration-300 ${
@@ -644,63 +633,8 @@ export default function AccountPage() {
                   <span className={`text-sm font-medium ${topupMethod === 'card' ? 'text-teal-600' : 'text-slate-500'}`}>Карта</span>
                   <span className="text-xs text-slate-400">По реквизитам</span>
                 </motion.button>
-                <motion.button
-                  onClick={() => setTopupMethod('crypto')}
-                  className={`p-4 rounded-xl border flex flex-col items-center gap-2 transition-all duration-300 ${
-                    topupMethod === 'crypto' 
-                      ? 'bg-teal-500/10 border-teal-500/50' 
-                      : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
-                  }`}
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.98 }}
-                  data-testid="topup-crypto-method"
-                >
-                  <Wallet className={`w-6 h-6 ${topupMethod === 'crypto' ? 'text-teal-500' : 'text-slate-400'}`} />
-                  <span className={`text-sm font-medium ${topupMethod === 'crypto' ? 'text-teal-600' : 'text-slate-500'}`}>Криптовалюта</span>
-                  <span className="text-xs text-slate-400">USDT, ETH</span>
-                </motion.button>
               </div>
             </div>
-
-            {topupMethod === 'crypto' && (
-              <motion.div
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
-              >
-                <Label className="text-xs font-bold uppercase text-slate-500 mb-2 block">Сеть</Label>
-                <div className="flex gap-2 flex-wrap">
-                  {[
-                    { id: 'eth', name: 'ETH', address: cryptoWallets.eth_address },
-                    { id: 'bsc', name: 'BSC', address: cryptoWallets.bsc_address },
-                    { id: 'base', name: 'Base', address: cryptoWallets.base_address },
-                    { id: 'trc', name: 'TRC20', address: cryptoWallets.trc_address }
-                  ].filter(c => c.address).map(chain => (
-                    <motion.button
-                      key={chain.id}
-                      onClick={() => setCryptoChain(chain.id)}
-                      className={`px-4 py-2 rounded-xl text-sm font-medium transition-all duration-300 ${
-                        cryptoChain === chain.id 
-                          ? 'bg-teal-500/20 border-teal-500/50 text-teal-600' 
-                          : 'bg-slate-50 border-slate-200 text-slate-500 hover:bg-slate-100'
-                      } border`}
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.98 }}
-                    >
-                      {chain.name}
-                    </motion.button>
-                  ))}
-                </div>
-                {cryptoWallets[`${cryptoChain}_address`] && (
-                  <div className="mt-3 p-4 bg-slate-100 rounded-xl border border-slate-200">
-                    <p className="text-xs text-slate-500 mb-1">Адрес для перевода:</p>
-                    <p className="font-mono text-xs break-all text-slate-700 select-all">
-                      {cryptoWallets[`${cryptoChain}_address`]}
-                    </p>
-                  </div>
-                )}
-              </motion.div>
-            )}
 
             <motion.div
               whileHover={{ scale: 1.01 }}
@@ -760,7 +694,7 @@ export default function AccountPage() {
                         )}
                       </div>
                       <div>
-                        <p className="font-medium text-slate-700">{tx.description || tx.type}</p>
+                        <p className="font-medium text-slate-700">{String(tx.method || '').startsWith('crypto') ? 'Пополнение баланса' : (tx.description || tx.type)}</p>
                         <p className="text-xs text-slate-500">
                           {new Date(tx.created_at).toLocaleString('ru-RU')}
                         </p>

@@ -249,7 +249,7 @@ export const CRMTab = ({
                             Личные данные
                           </h4>
                           <Link className="mb-3 inline-block text-sm font-semibold text-teal-700" to={'/admin/crm?sub=conditions&client=' + encodeURIComponent(user.id)}>Индивидуальные условия</Link>
-                          <Link className="mb-3 ml-4 inline-block text-sm font-semibold text-teal-700" to={'/admin?sub=terms&view=loyalty&detail=club&clubTab=members&client=' + encodeURIComponent(user.id)}>Партнёрский доступ</Link>
+                          <Link className="mb-3 ml-4 inline-block text-sm font-semibold text-teal-700" to={'/admin?sub=loyalty&view=club&clubTab=members&client=' + encodeURIComponent(user.id)}>Партнёрский доступ</Link>
                           <div className="space-y-3">
                             <div className="flex justify-between">
                               <span className={`text-sm ${isDark ? 'text-zinc-500' : 'text-zinc-500'}`}>ФИО:</span>

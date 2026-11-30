@@ -24,7 +24,7 @@ const settings = {
 const oldControlSections = {
   attention: ['overview'], discounts: ['catalog', 'discounts'], finder: ['catalog', 'finder'],
   finance: ['terms', 'finance'], payments: ['terms', 'payments'], delivery: ['terms', 'delivery'],
-  loyalty: ['terms', 'loyalty'], returns: ['terms', 'returns'], staff: ['administration', 'staff'],
+  returns: ['terms', 'returns'], staff: ['administration', 'staff'],
   system: ['administration', 'maintenance'],
 };
 
@@ -38,6 +38,12 @@ export function legacyAdminDestination(location) {
     if (tab === 'settings') target = settings[sub] || settings.telegram;
     else if (tab === 'marketing') target = sub === 'newsletters' ? oldTabs.notifications : oldTabs[sub] || oldTabs.promo;
     else target = oldTabs[tab] || '/admin';
+  }
+  if (!target && path === '/admin' && params.get('sub') === 'terms' && params.get('view') === 'loyalty') {
+    params.set('sub', 'loyalty');
+    params.set('view', params.get('detail') || 'programs');
+    params.delete('detail');
+    return { pathname: path, search: params.toString(), hash: location.hash };
   }
   if (!target && path === '/admin') {
     const sub = params.get('sub');

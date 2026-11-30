@@ -24,15 +24,16 @@ export const ADMIN_GROUPS = [
   ]),
   panel('/admin', 'Панель управления', LayoutGrid, [
     ['overview', 'Обзор'], ['analytics', 'Аналитика'], ['catalog', 'Каталог и цены'],
-    ['terms', 'Оплата и условия'], ['content', 'Контент'], ['administration', 'Администрирование'],
+    ['terms', 'Оплата и условия'], ['content', 'Контент'], ['loyalty', 'Программы лояльности'], ['administration', 'Администрирование'],
   ]),
 ];
 export const ADMIN_PINNED = ADMIN_GROUPS;
 export const ADMIN_CONTROL_VIEWS = {
   analytics: [['sales', 'Продажи и товары'], ['clients', 'Клиенты'], ['warehouse', 'Склад и финансы'], ['staff', 'Менеджеры', 'managers'], ['unmet', 'Что искали и не нашли']],
   catalog: [['products', 'Товары и категории'], ['bulk', 'Массовое редактирование'], ['import', 'Импорт прайса'], ['discounts', 'Скидки и промокоды'], ['finder', 'Подбор запчастей']],
-  terms: [['payments', 'Способы оплаты и реквизиты'], ['finance', 'Финансовые операции'], ['delivery', 'Доставка'], ['returns', 'Правила возврата', 'returns'], ['loyalty', 'Программы лояльности', 'rewards']],
+  terms: [['payments', 'Способы оплаты и реквизиты'], ['finance', 'Финансовые операции'], ['delivery', 'Доставка'], ['returns', 'Правила возврата', 'returns']],
   content: [['news', 'Новости', 'news'], ['promo', 'Объявление над шапкой'], ['partners', 'Партнёры'], ['footer', 'Подвал сайта'], ['terms', 'Правила сайта']],
+  loyalty: [['programs', 'Бонусные программы', 'rewards'], ['promo', 'Промокоды', 'promo_codes'], ['club', 'Партнёрский клуб']],
   administration: [['staff', 'Менеджеры и сотрудники', 'managers'], ['maintenance', 'Технические работы'], ['logs', 'Журнал действий']],
 };
 
@@ -40,9 +41,8 @@ export const ADMIN_SEARCH_EXTRA = [
   { label: 'Функционал сайта', to: '/admin/features', icon: SlidersHorizontal },
   { label: 'Настройки клиентов', to: '/admin/crm?sub=conditions', keywords: 'розница опт доставка отсрочка условия' },
   { label: 'Настройки менеджеров', feature: 'managers', to: '/admin?sub=administration&view=staff', keywords: 'комиссия персонал сотрудники' },
-  { label: 'Партнёрский клуб', to: '/admin?sub=terms&view=loyalty&detail=club', keywords: 'закрытый партнёр наценка прибыль кэшбэк баланс вывод доступ условия' },
-  { label: 'Промокоды', feature: 'promo_codes', to: '/admin?sub=terms&view=loyalty&detail=promo', keywords: 'скидка купон лояльность' },
-  { label: 'Кошельки для пополнения баланса', to: '/admin?sub=terms&view=payments&detail=wallets', keywords: 'ETH BSC Base TRC20' },
+  { label: 'Партнёрский клуб', to: '/admin?sub=loyalty&view=club', keywords: 'закрытый партнёр наценка прибыль кэшбэк баланс вывод доступ условия' },
+  { label: 'Промокоды', feature: 'promo_codes', to: '/admin?sub=loyalty&view=promo', keywords: 'скидка купон лояльность' },
   { label: 'Профиль администратора', to: '/admin?sub=profile' },
   ...Object.entries(ADMIN_CONTROL_VIEWS).flatMap(([sub, views]) => views.map(([view, label, feature]) => ({
     label, feature, to: '/admin?sub=' + sub + '&view=' + view, keywords: view === 'import' ? 'CSV импорт товаров' : '',

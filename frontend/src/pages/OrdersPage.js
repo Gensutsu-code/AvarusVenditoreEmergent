@@ -7,7 +7,6 @@ import { useAuth } from '../context/AuthContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import { sendNotification, requestNotificationPermission } from '../utils/notifications';
-import CryptoPaymentModal from '../components/CryptoPaymentModal';
 import ReturnModal from '../components/ReturnModal';
 import CardPaymentBlock from '../components/CardPaymentBlock';
 import { downloadShopInvoice } from '../lib/shopInvoice';
@@ -35,7 +34,6 @@ const STATUS_COLORS = {
 const PAYMENT_METHOD_LABELS = {
   cash: 'наличными при получении',
   card: 'банковской картой',
-  crypto: 'криптовалютой',
   balance: 'с баланса'
 };
 
@@ -46,9 +44,6 @@ export default function OrdersPage() {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [expandedOrders, setExpandedOrders] = useState({});
-  const [showCryptoModal, setShowCryptoModal] = useState(false);
-  const [cryptoPaymentOrderId, setCryptoPaymentOrderId] = useState(null);
-  const [cryptoPaymentAmount, setCryptoPaymentAmount] = useState(0);
   const [nowTs, setNowTs] = useState(Date.now());
   const [surchargeModal, setSurchargeModal] = useState(null); // { orderId, amount, userBalance }
   const [returnOrder, setReturnOrder] = useState(null);
@@ -172,30 +167,11 @@ export default function OrdersPage() {
       } catch (err) {
         toast.error(err.response?.data?.detail || 'Ошибка оплаты');
       }
-    } else if (method === 'crypto') {
-      setSurchargeModal(null);
-      setCryptoPaymentOrderId(orderId);
-      setCryptoPaymentAmount(amount);
-      setShowCryptoModal(true);
     } else if (method === 'card') {
       setSurchargeModal(null);
       toast.info(`Требуется доплата ${amount.toFixed(2)} ₽ картой`);
       navigate(`/checkout?order_id=${orderId}&additional_payment=${amount}&method=card`);
     }
-  };
-
-  const handleCryptoPaymentSuccess = () => {
-    setShowCryptoModal(false);
-    setCryptoPaymentOrderId(null);
-    setCryptoPaymentAmount(0);
-    toast.success('Оплата прошла успешно');
-    window.__lastToastTime = Date.now();
-    fetchData();
-  };
-
-  const handleCryptoPaymentClose = () => {
-    setShowCryptoModal(false);
-    toast.info('Оплата не завершена.');
   };
 
   // Live ticker for payment-due countdowns
@@ -211,13 +187,6 @@ export default function OrdersPage() {
     const m = Math.floor((diff % 3600000) / 60000);
     const s = Math.floor((diff % 60000) / 1000);
     return `${h}ч ${String(m).padStart(2, '0')}м ${String(s).padStart(2, '0')}с`;
-  };
-
-  const handlePayNowCrypto = (order, e) => {
-    if (e) e.stopPropagation();
-    setCryptoPaymentOrderId(order.id);
-    setCryptoPaymentAmount(order.total);
-    setShowCryptoModal(true);
   };
 
   const handleCancelOrder = async (orderId) => {
@@ -744,7 +713,7 @@ export default function OrdersPage() {
                               </div>
                             )}
                             <div className="flex justify-between items-center mt-3 pt-3 border-t border-slate-200/50">
-                              <span className="text-slate-400 text-sm">Оплата: {PAYMENT_METHOD_LABELS[order.payment_method] || order.payment_method || 'не указан'}</span>
+                              <span className="text-slate-400 text-sm">Оплата: {PAYMENT_METHOD_LABELS[order.payment_method] || 'не указан'}</span>
                               <div className="text-right">
                                 {order.awaiting_confirmation && order.previous_total && order.previous_total !== order.total ? (
                                   <span className="flex items-center gap-2">
@@ -779,7 +748,6 @@ export default function OrdersPage() {
 
                             {order.payment_due_date && order.payment_status !== 'paid' && !['cancelled', 'completed', 'delivered'].includes(order.status) && !order.card_receipt_url && (() => {
                               const cd = formatCountdown(order.payment_due_date);
-                              const isCrypto = order.payment_method === 'crypto';
                               return (
                                 <div className={`mt-3 rounded-xl border p-4 ${cd ? 'bg-amber-50 border-amber-200' : 'bg-rose-50 border-rose-200'}`} data-testid={`payment-due-block-${order.id}`}>
                                   <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -792,15 +760,10 @@ export default function OrdersPage() {
                                         {cd ? (
                                           <p className="text-sm text-amber-700 mt-0.5">Оплатите в течение <span className="font-bold tabular-nums" data-testid={`payment-countdown-${order.id}`}>{cd}</span>, иначе заказ будет автоматически отменён.</p>
                                         ) : (
-                                          <p className="text-sm text-rose-700 mt-0.5">Заказ будет отменён автоматически. {isCrypto ? 'Вы ещё можете оплатить.' : 'Загрузите чек ниже.'}</p>
+                                          <p className="text-sm text-rose-700 mt-0.5">Заказ будет отменён автоматически. Загрузите чек ниже.</p>
                                         )}
                                       </div>
                                     </div>
-                                    {isCrypto && (
-                                      <Button onClick={(e) => handlePayNowCrypto(order, e)} className="bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white rounded-xl" data-testid={`pay-now-btn-${order.id}`}>
-                                        <Wallet className="w-4 h-4 mr-2" />Оплатить сейчас
-                                      </Button>
-                                    )}
                                   </div>
                                 </div>
                               );
@@ -821,7 +784,7 @@ export default function OrdersPage() {
                                       order.total > order.previous_total ? (
                                         <p className="text-sm text-orange-700 mt-1">
                                           Сумма заказа увеличилась. Требуется доплата <span className="font-bold">{formatPrice(order.total - order.previous_total)} ₽</span>
-                                          {order.payment_method === 'balance' ? ' (будет списана с баланса)' : ` (оплата ${order.payment_method === 'crypto' ? 'криптовалютой' : 'картой'})`}
+                                          {order.payment_method === 'balance' ? ' (будет списана с баланса)' : ' (оплата картой)'}
                                         </p>
                                       ) : order.total < order.previous_total ? (
                                         <p className="text-sm text-emerald-700 mt-1">
@@ -1009,20 +972,6 @@ export default function OrdersPage() {
                   </button>
 
                   <button
-                    onClick={() => handlePaySurcharge('crypto')}
-                    className="w-full flex items-center gap-4 p-4 rounded-xl border-2 border-blue-200 hover:border-blue-400 hover:bg-blue-50 transition cursor-pointer"
-                    data-testid="pay-with-crypto"
-                  >
-                    <div className="w-11 h-11 rounded-xl bg-blue-100 flex items-center justify-center">
-                      <svg className="w-5 h-5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9.5 2A7.5 7.5 0 0 0 2 9.5 7.5 7.5 0 0 0 9.5 17H12v5l5-7h-3V9.5A7.5 7.5 0 0 0 6.5 2"/><circle cx="14.5" cy="9.5" r="7.5"/></svg>
-                    </div>
-                    <div className="text-left flex-1">
-                      <p className="font-semibold text-slate-800">Криптовалютой</p>
-                      <p className="text-sm text-slate-500">USDT, USDC (BSC, Base, Polygon)</p>
-                    </div>
-                  </button>
-
-                  <button
                     onClick={() => handlePaySurcharge('card')}
                     className="w-full flex items-center gap-4 p-4 rounded-xl border-2 border-violet-200 hover:border-violet-400 hover:bg-violet-50 transition cursor-pointer"
                     data-testid="pay-with-card"
@@ -1041,15 +990,6 @@ export default function OrdersPage() {
           </motion.div>
         )}
       </AnimatePresence>
-
-      {/* Crypto Payment Modal for surcharges */}
-      <CryptoPaymentModal
-        open={showCryptoModal}
-        onClose={handleCryptoPaymentClose}
-        orderId={cryptoPaymentOrderId}
-        amountRub={cryptoPaymentAmount}
-        onSuccess={handleCryptoPaymentSuccess}
-      />
 
       {/* Return Modal */}
       {returnOrder && (

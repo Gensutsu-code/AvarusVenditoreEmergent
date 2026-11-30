@@ -249,7 +249,7 @@ const destinations = {
   product_requests: ['Запросы товара под заказ', '/admin/communications?sub=requests'],
   admin_carts: ['Корзины клиентов', '/admin/crm?sub=carts'],
   credit: ['Лимиты и задолженность', '/admin/crm?sub=credit'],
-  rewards: ['Программы лояльности и призы', '/admin?sub=terms&view=loyalty'],
+  rewards: ['Программы лояльности и призы', '/admin?sub=loyalty'],
   ai_assistant: ['ИИ-описания товаров в каталоге', '/admin?sub=catalog'],
   telegram: ['Диагностика Telegram', '/admin/communications?sub=channels'],
   chat: ['Диалоги с клиентами', '/admin/communications?sub=chats'],

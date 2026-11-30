@@ -24,7 +24,7 @@ const ICONS = {
   discounts: Percent, promo_codes: Ticket, cart_discounts: ShoppingCart, price_requests: BadgePercent, rewards: Gift,
   credit: CalendarClock, returns: Undo2, garage: Car, ai_assistant: Sparkles, parts_finder: Wrench, chat: MessageCircle,
   product_requests: PackageSearch, favorites: Heart, news: Newspaper, warehouses_map: MapPinned, promo_banner: Megaphone,
-  partner_club: Users, partners: Handshake, clients: Users, catalog: Layers, warehouse: Boxes, delivery: Truck, orders: ClipboardList, payments: CreditCard, wallets: CreditCard, invoice: Landmark, analytics: ChartColumn, communications: Mail, notifications: Bell, terms: ScrollText, footer: Layout,
+  partner_club: Users, partners: Handshake, clients: Users, catalog: Layers, warehouse: Boxes, delivery: Truck, orders: ClipboardList, payments: CreditCard, invoice: Landmark, analytics: ChartColumn, communications: Mail, notifications: Bell, terms: ScrollText, footer: Layout,
   managers: Users, admin_carts: ShoppingBasket, telegram: Send,
 };
 const directory = [...additionalSettings, ...SITE_FEATURES.map(f => f.key === 'managers' ? { ...f, title: 'Настройки менеджеров', short: 'Комиссия от прибыли, учётные записи, доступ и закрепление клиентов.' } : f)];

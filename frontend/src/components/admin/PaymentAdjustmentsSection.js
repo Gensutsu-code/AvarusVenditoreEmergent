@@ -1,11 +1,10 @@
-import { CreditCard, DollarSign, Bitcoin, Wallet, Save } from 'lucide-react';
+import { CreditCard, DollarSign, Wallet, Save } from 'lucide-react';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 
 const METHODS = [
   { key: 'card', label: 'Банковская карта', icon: CreditCard },
   { key: 'cash', label: 'Наличные', icon: DollarSign },
-  { key: 'crypto', label: 'Криптовалюта', icon: Bitcoin },
   { key: 'balance', label: 'С баланса', icon: Wallet },
 ];
 

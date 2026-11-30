@@ -98,7 +98,6 @@ async def send_telegram_order_notification(order: dict, user: dict):
         payment_methods = {
             "cash": "💵 Наличные",
             "card": "💳 Карта",
-            "crypto": "🪙 Криптовалюта"
         }
         payment_text = payment_methods.get(order.get("payment_method", "cash"), "💵 Наличные")
         

@@ -3,6 +3,7 @@ Main FastAPI Application - Refactored
 All routes are organized in /app/backend/routes/
 """
 import outbound_guard  # noqa: F401
+import json
 from fastapi import FastAPI, APIRouter, Request
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.cors import CORSMiddleware
@@ -81,7 +82,7 @@ async def check_expired_orders_task():
             if cancelled_count > 0:
                 logger.info(f"Auto-cancelled {cancelled_count} expired orders")
 
-            # Cancel unpaid card/crypto orders past their payment due date (deferred card/crypto)
+            # Cancel unpaid card orders past their payment due date (deferred card)
             due_expired = await db.orders.find({
                 "payment_due_date": {"$ne": None, "$lt": now},
                 "status": {"$nin": ["cancelled", "completed", "delivered"]},
@@ -107,7 +108,7 @@ async def check_expired_orders_task():
                 await notify_user(order["user_id"], "order", f"Заказ #{order['id'][:8]} отменён", "Заказ отменён автоматически: оплата не поступила в установленный срок", "/orders")
                 pay_cancelled += 1
             if pay_cancelled > 0:
-                logger.info(f"Auto-cancelled {pay_cancelled} unpaid card/crypto orders past due")
+                logger.info(f"Auto-cancelled {pay_cancelled} unpaid card orders past due")
 
         except Exception as e:
             logger.error(f"Error in check_expired_orders_task: {e}")
@@ -124,7 +125,6 @@ INDEXES = {
     "stock_movements": ["product_id", "order_id", "created_at"],
     "balance_transactions": ["id", "user_id", "status"],
     "cashback_transactions": ["user_id"],
-    "crypto_payments": ["id", "order_id"],
     "chats": ["id", "user_id"],
     "chat_messages": ["chat_id"],
     "action_logs": ["created_at"],
@@ -152,8 +152,18 @@ async def ensure_indexes():
     await db.login_attempts.create_index("at", expireAfterSeconds=3600)
     await db.search_demand_events.create_index([("day", 1), ("source", 1)])
     await db.admin_setting_changes.create_index([("at", -1), ("id", -1)])
-    # one blockchain transfer pays one order
-    await db.crypto_payments.create_index("tx_hash", unique=True, partialFilterExpression={"tx_hash": {"$type": "string"}})
+
+
+async def remove_crypto_from_terms():
+    """Idempotent: crypto payment was removed, drop it from the stored terms text."""
+    doc = await db.settings.find_one({"key": "terms_of_service"}, {"_id": 0, "value": 1})
+    if not doc:
+        return
+    raw = json.dumps(doc.get("value"), ensure_ascii=False)
+    fixed = raw.replace(", банковской картой онлайн, криптовалютой.", ", банковской картой.").replace(", криптовалютой", "")
+    if fixed != raw:
+        await db.settings.update_one({"key": "terms_of_service"}, {"$set": {"value": json.loads(fixed)}})
+        logger.info("Crypto payment removed from terms of service")
 
 
 async def sync_admin_password():
@@ -174,6 +184,10 @@ async def lifespan(app: FastAPI):
     # Start background task for checking expired orders
     task = asyncio.create_task(check_expired_orders_task())
     logger.info("Started background task: check_expired_orders_task")
+    try:
+        await remove_crypto_from_terms()
+    except Exception as e:
+        logger.error(f"Terms crypto cleanup failed: {e}")
 
     # One-time idempotent migration: seed per-warehouse stock from legacy product.stock
     try:

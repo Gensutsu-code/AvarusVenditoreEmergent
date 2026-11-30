@@ -24,8 +24,7 @@ const TopupRow = ({ t, isDark, onDone }) => {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <p className={`font-semibold ${isDark ? 'text-zinc-100' : 'text-zinc-800'}`}>{t.user_name || t.user_email} — {Number(t.amount).toLocaleString('ru-RU')} ₽</p>
-          <p className="text-xs text-zinc-500">{t.user_email} · {t.description} · {new Date(t.created_at).toLocaleString('ru-RU')}</p>
-          {t.tx_hash && <p className="text-xs font-mono break-all text-zinc-500">Транзакция: {t.tx_hash}</p>}
+          <p className="text-xs text-zinc-500">{t.user_email} · {String(t.method || '').startsWith('crypto') ? 'Пополнение баланса' : t.description} · {new Date(t.created_at).toLocaleString('ru-RU')}</p>
         </div>
         <span className="text-xs font-semibold text-amber-600">{isCard && !t.requisites ? 'Ждёт реквизиты' : 'Ждёт подтверждения'}</span>
       </div>

@@ -7,12 +7,9 @@ import { Save, CreditCard, Settings, Wallet } from 'lucide-react';
 export default function DiscountsTab({
   paymentSettings,
   setPaymentSettings,
-  cryptoWallets,
-  setCryptoWallets,
   prepaymentSettings,
   setPrepaymentSettings,
   handleSavePaymentSettings,
-  handleSaveCryptoWallets,
   handleSavePrepaymentSettings
 }) {
   return (
@@ -132,32 +129,6 @@ export default function DiscountsTab({
               )}
             </div>
             
-            <div className={`p-4 rounded-lg border ${paymentSettings.crypto_enabled !== false ? 'bg-amber-50 border-amber-100' : 'bg-red-50 border-red-200'}`}>
-              <div className="flex items-center justify-between mb-3">
-                <Label className="text-xs font-bold uppercase text-amber-600">Криптовалюта</Label>
-                <label className="relative inline-flex items-center cursor-pointer">
-                  <input type="checkbox" className="sr-only peer" 
-                    checked={paymentSettings.crypto_enabled !== false}
-                    onChange={(e) => setPaymentSettings({...paymentSettings, crypto_enabled: e.target.checked})} />
-                  <div className="w-9 h-5 bg-zinc-300 peer-checked:bg-green-500 rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all"></div>
-                </label>
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-zinc-500">Цена:</span>
-                <Input type="number" min="-50" max="50" value={paymentSettings.crypto_adjustment ?? -20}
-                  onChange={(e) => setPaymentSettings({...paymentSettings, crypto_adjustment: parseFloat(e.target.value) || 0})}
-                  className="w-20 h-8 text-sm" disabled={paymentSettings.crypto_enabled === false} />
-                <span className="text-zinc-500 text-sm">%</span>
-              </div>
-              <p className={`text-xs mt-1 ${(paymentSettings.crypto_adjustment ?? -20) < 0 ? 'text-green-600' : (paymentSettings.crypto_adjustment ?? -20) > 0 ? 'text-red-600' : 'text-zinc-400'}`}>
-                {(paymentSettings.crypto_adjustment ?? -20) < 0 ? `Скидка ${Math.abs(paymentSettings.crypto_adjustment ?? -20)}%` : 
-                 (paymentSettings.crypto_adjustment ?? -20) > 0 ? `Наценка +${paymentSettings.crypto_adjustment}%` : 'Без изменений'}
-              </p>
-              {paymentSettings.crypto_enabled === false && (
-                <p className="text-xs text-red-500 mt-2">Временно недоступно</p>
-              )}
-            </div>
-
             {/* Balance payment */}
             <div className={`p-4 rounded-lg border ${paymentSettings.balance_enabled !== false ? 'bg-purple-50 border-purple-100' : 'bg-red-50 border-red-200'}`}>
               <div className="flex items-center justify-between mb-3">
@@ -191,36 +162,7 @@ export default function DiscountsTab({
           </Button>
         </div>
 
-        {/* Crypto wallet settings */}
-        <TopupWalletFields cryptoWallets={cryptoWallets} setCryptoWallets={setCryptoWallets} handleSaveCryptoWallets={handleSaveCryptoWallets} />
       </div>
-    </div>
-  );
-}
-
-export function TopupWalletFields({ cryptoWallets, setCryptoWallets, handleSaveCryptoWallets }) {
-  return (
-    <div className="bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
-      <h3 className="font-semibold text-zinc-800 flex items-center gap-2">
-        <Settings className="w-5 h-5 text-amber-500" />
-        Кошельки для пополнения баланса
-      </h3>
-      <p className="text-sm text-zinc-500">Адреса для перевода при пополнении баланса клиента.</p>
-      {['eth', 'bsc', 'base', 'trc'].map(chain => (
-        <div key={chain} className="flex items-center gap-3">
-          <Label htmlFor={'topup-wallet-' + chain} className="w-16 text-xs font-bold uppercase text-zinc-500">{chain === 'trc' ? 'TRC20' : chain.toUpperCase()}</Label>
-          <Input
-            id={'topup-wallet-' + chain}
-            value={cryptoWallets?.[`${chain}_address`] || ''}
-            onChange={(e) => setCryptoWallets(prev => ({...prev, [`${chain}_address`]: e.target.value}))}
-            placeholder={`Адрес ${chain.toUpperCase()} кошелька`}
-            className="flex-1 font-mono text-sm"
-          />
-        </div>
-      ))}
-      <Button onClick={handleSaveCryptoWallets} className="bg-amber-500 hover:bg-amber-600 mt-2" data-testid="save-crypto-wallets-btn">
-        <Save className="w-4 h-4 mr-2" /> Сохранить кошельки
-      </Button>
     </div>
   );
 }

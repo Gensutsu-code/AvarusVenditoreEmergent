@@ -183,8 +183,8 @@ def generate_receipt_docx(order, user=None):
     
     payment_method = order.get('payment_method', '')
     if payment_method:
-        labels = {'card': 'Картой', 'crypto': 'Криптовалюта', 'cash': 'Наличные'}
-        doc.add_paragraph(f'Способ оплаты: {labels.get(payment_method, payment_method)}')
+        labels = {'card': 'Картой', 'cash': 'Наличные'}
+        doc.add_paragraph(f'Способ оплаты: {labels.get(payment_method, "не указан")}')
     
     doc.add_paragraph('')
     doc.add_paragraph('Спасибо за покупку!')

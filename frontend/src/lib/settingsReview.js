@@ -19,7 +19,7 @@ const labels = {
   example_queries:'Примеры запросов',show_add_to_cart:'Добавление в корзину',show_handoff:'Передача менеджеру',
   greeting_title:'Заголовок приветствия',greeting_text:'Текст приветствия',utc_offset:'Часовой пояс',show_out_of_stock:'Запрос товаров под заказ',show_not_found:'Запрос при пустом результате',comment_required:'Обязательный комментарий',offer_valid_days:'Срок предложения, дней',
   return_window_days:'Срок возврата, дней',min_photos:'Минимум фото',max_photos:'Максимум фото',fee_percent:'Комиссия, %',instructions_user:'Условия для клиента',
-  min_topup_amount:'Минимум пополнения',max_topup_amount:'Максимум пополнения',prepayment_enabled:'Предоплата',card_enabled:'Оплата картой',cash_enabled:'Оплата наличными',crypto_enabled:'Оплата криптовалютой',balance_enabled:'Оплата с баланса',deferred_payment_enabled:'Отсрочка',deferred_payment_hours:'Отсрочка в часах',
+  min_topup_amount:'Минимум пополнения',max_topup_amount:'Максимум пополнения',prepayment_enabled:'Предоплата',card_enabled:'Оплата картой',cash_enabled:'Оплата наличными',balance_enabled:'Оплата с баланса',deferred_payment_enabled:'Отсрочка',deferred_payment_hours:'Отсрочка в часах',
   seller_name:'Продавец',bank_name:'Банк',bank:'Банк',bik:'БИК',inn:'ИНН',kpp:'КПП',footer_note:'Примечание',chat_id:'ID чата',
   provider:'Сервис подбора',catalog_enabled:'Подбор по каталогу',ai_enabled:'Подбор по описанию',paid_enabled:'Платный доступ',request_price:'Цена запроса',subscription_price:'Цена подписки',subscription_days:'Срок подписки',free_requests:'Бесплатные запросы',points_multiplier:'Коэффициент баллов',
   discount_active:'Скидка включена',discount_label:'Метка скидки',discount_value:'Размер скидки',discount_type:'Тип скидки',discount_until:'Окончание скидки',discount_description:'Условия скидки',promo_allocated_stock:'Количество по акции',discount_tiers:'Оптовые пороги',manager:'Менеджер',commission:'Комиссия',individual:'Индивидуальные условия',user:'Клиент',startStatus:'Начальный статус',
@@ -98,7 +98,7 @@ export function affectedSettings(feature,flags,before,after) {
 
 const settingRoutes = {
   'stock-sync-settings':'stock-sync-settings','delivery-settings':'admin/delivery-settings','delivery-display':'delivery-display','invoice-settings':'invoice-settings',
-  'payment-settings':'admin/payment-settings','prepayment-settings':'admin/prepayment-settings','card-payment-settings':'card-payment-settings','crypto-wallets':'admin/crypto-wallets','crypto/settings':'admin/crypto/settings',
+  'payment-settings':'admin/payment-settings','prepayment-settings':'admin/prepayment-settings','card-payment-settings':'card-payment-settings',
   'return-settings':'admin/return-settings','notification-settings':'admin/notification-settings','telegram-settings':'admin/telegram-settings','parts-finder/settings':'admin/parts-finder/settings',
   'status-conditions':'admin/status-conditions','rewards/settings':'admin/rewards/settings','promo-banner':'promo-banner','terms':'terms',
 };

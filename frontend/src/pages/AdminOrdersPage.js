@@ -30,8 +30,8 @@ const ORDER_DOCUMENTS = [
   { path: 'receipt/pdf', label: 'Чек', format: 'pdf' },
 ];
 const INVOICE_DOCUMENTS = ORDER_DOCUMENTS.filter(doc=>doc.path.startsWith('invoice/'));
-const PAYMENT_METHODS = { cash: 'Наличные', card: 'Карта', crypto: 'Криптовалюта', balance: 'С баланса', deferral: 'В отсрочку' };
-const PAYMENT_STATUSES = { paid: 'Оплачен', awaiting_payment: 'Ожидает оплаты', pending: 'Ожидает оплаты', awaiting_confirmation: 'Ожидает подтверждения', crypto_pending: 'Ожидает подтверждения' };
+const PAYMENT_METHODS = { cash: 'Наличные', card: 'Карта', balance: 'С баланса', deferral: 'В отсрочку' };
+const PAYMENT_STATUSES = { paid: 'Оплачен', awaiting_payment: 'Ожидает оплаты', pending: 'Ожидает оплаты', awaiting_confirmation: 'Ожидает подтверждения' };
 
 const QUEUE_LABELS = {
   payments: 'Нет заказов, ожидающих оплаты',
@@ -58,7 +58,7 @@ function queueIncludes(order, mode, operation) {
   if (mode !== 'payments') return true;
   if (order.status === 'cancelled') return false;
   return ['awaiting_requisites', 'awaiting_payment', 'receipt_uploaded'].includes(order.card_status)
-    || ['awaiting_payment', 'awaiting_confirmation', 'crypto_pending'].includes(order.payment_status);
+    || ['awaiting_payment', 'awaiting_confirmation'].includes(order.payment_status);
 }
 
 // The orders API supports a single status, but has no payment/certificate filter.
@@ -570,18 +570,7 @@ export default function AdminOrdersPage({ mode = 'orders', orderId = '', returnI
                       </div>
                       {mode === 'payments' && <div className="mt-3">
                         <AdminCardPayment order={order} onUpdate={fetchOrders} />
-                        {order.payment_status === 'crypto_pending' && order.crypto_tx_hash ? (
-                          <div className="space-y-2 text-sm">
-                            <p className="break-all">{order.crypto_chain} · {order.crypto_tx_hash}</p>
-                            <Button size="sm" onClick={async () => {
-                              try {
-                                await axios.put(`${API}/admin/orders/${order.id}/confirm-crypto`);
-                                toast.success('Оплата подтверждена');
-                                await fetchOrders();
-                              } catch { toast.error('Не удалось подтвердить оплату'); }
-                            }}>Подтвердить криптооплату</Button>
-                          </div>
-                        ) : !order.card_status && <p className="text-sm text-slate-600">{PAYMENT_METHODS[order.payment_method] || 'Способ оплаты не указан'} · {PAYMENT_STATUSES[order.payment_status] || 'Статус оплаты не указан'}</p>}
+                        {!order.card_status && <p className="text-sm text-slate-600">{PAYMENT_METHODS[order.payment_method] || 'Способ оплаты не указан'} · {PAYMENT_STATUSES[order.payment_status] || 'Статус оплаты не указан'}</p>}
                       </div>}
                       {mode === 'shipments' && <Button className="mt-3" size="sm" onClick={() => openFulfillModal(order)}><PackageCheck className="mr-2 h-4 w-4" />Отгрузить</Button>}
                       {mode === 'documents' && <div className="mt-3 flex flex-wrap gap-2">
@@ -712,7 +701,7 @@ export default function AdminOrdersPage({ mode = 'orders', orderId = '', returnI
                                 </div>}
                                 {order.comment && <p className="text-sm text-slate-700 md:col-span-3">Комментарий: {order.comment}</p>}
                                 {(order.payment_method || order.payment_status) && <p className="text-sm text-slate-700 md:col-span-3">
-                                  Оплата: {[PAYMENT_METHODS[order.payment_method] || order.payment_method, PAYMENT_STATUSES[order.payment_status] || order.payment_status].filter(Boolean).join(' · ')}
+                                  Оплата: {[PAYMENT_METHODS[order.payment_method], PAYMENT_STATUSES[order.payment_status]].filter(Boolean).join(' · ')}
                                 </p>}
                               </div>
                             )}

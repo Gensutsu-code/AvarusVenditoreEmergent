@@ -5,7 +5,6 @@ import { Input } from '../../components/ui/input';
 import { Label } from '../../components/ui/label';
 import { Switch } from '../../components/ui/switch';
 import { motion } from 'framer-motion';
-import CryptoSettingsTab from './CryptoSettingsTab';
 import CardPaymentSettings from './CardPaymentSettings';
 
 // Sub-tab component for Payments section
@@ -23,7 +22,6 @@ export const PaymentsTab = ({
   const subTabs = [
     { id: 'methods', label: 'Способы оплаты', icon: CreditCard },
     { id: 'prepayment', label: 'Предоплата', icon: DollarSign },
-    { id: 'crypto', label: 'Крипто', icon: Wallet },
   ];
 
   return (
@@ -115,33 +113,6 @@ export const PaymentsTab = ({
               </div>
             </div>
 
-            {/* Crypto payment */}
-            <div className={`p-5 rounded-xl ${isDark ? 'bg-zinc-800/50 border border-zinc-700/50 backdrop-blur-sm' : 'border border-zinc-200 bg-white'}`}>
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-3">
-                  <div className={`w-10 h-10 rounded-lg flex items-center justify-center ${isDark ? 'bg-teal-500/20' : 'bg-teal-100'}`}>
-                    <Wallet className={`w-5 h-5 ${isDark ? 'text-teal-400' : 'text-teal-600'}`} />
-                  </div>
-                  <div>
-                    <h3 className={`font-semibold ${isDark ? 'text-zinc-100' : ''}`}>Криптовалюта</h3>
-                    <p className={`text-xs ${isDark ? 'text-zinc-500' : 'text-zinc-500'}`}>USDT/USDC</p>
-                  </div>
-                </div>
-                <Switch
-                  checked={paymentSettings.crypto_enabled !== false}
-                  onCheckedChange={(checked) => setPaymentSettings({ ...paymentSettings, crypto_enabled: checked })}
-                />
-              </div>
-              <div>
-                <Label className={`text-xs ${isDark ? 'text-zinc-500' : 'text-zinc-500'}`}>Наценка/Скидка — меняется во вкладке «Скидки и акции»</Label>
-                <div className="flex items-center gap-2 mt-1">
-                  <span className={`text-sm ${isDark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                    {(paymentSettings.crypto_adjustment || 0) > 0 ? '+' : ''}{paymentSettings.crypto_adjustment || 0}%
-                  </span>
-                </div>
-              </div>
-            </div>
-
             {/* Balance payment */}
             <div className={`p-5 rounded-xl ${isDark ? 'bg-zinc-800/50 border border-zinc-700/50 backdrop-blur-sm' : 'border border-zinc-200 bg-white'}`}>
               <div className="flex items-center justify-between mb-4">
@@ -170,7 +141,7 @@ export const PaymentsTab = ({
             </div>
           </div>
 
-          {/* Deferred card/crypto payment */}
+          {/* Deferred card payment */}
           <div className={`p-5 rounded-xl ${isDark ? 'bg-zinc-800/50 border border-zinc-700/50 backdrop-blur-sm' : 'border border-zinc-200 bg-white'}`}>
             <div className="flex items-center justify-between mb-3">
               <div>
@@ -254,15 +225,6 @@ export const PaymentsTab = ({
         </motion.div>
       )}
 
-      {/* Crypto Settings */}
-      {activeSubTab === 'crypto' && (
-        <motion.div
-          initial={{ opacity: 0, y: 10 }}
-          animate={{ opacity: 1, y: 0 }}
-        >
-          <CryptoSettingsTab />
-        </motion.div>
-      )}
     </div>
   );
 };

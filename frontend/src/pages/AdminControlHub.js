@@ -18,8 +18,7 @@ import AdminStaffPage, { StaffAnalytics } from './AdminStaffPage';
 import AdminWarehousePage from './AdminWarehousePage';
 
 const termsDetails = {
-  payments: [['methods', 'Настройки оплаты'], ['invoice', 'Реквизиты счёта'], ['wallets', 'Кошельки для пополнения баланса']],
-  loyalty: [['programs', 'Бонусные программы', 'rewards'], ['promo', 'Промокоды', 'promo_codes'], ['club', 'Партнёрский клуб']],
+  payments: [['methods', 'Настройки оплаты'], ['invoice', 'Реквизиты счёта']],
   delivery: [['prices', 'Стоимость доставки'], ['terms', 'Сроки и статусы']],
 };
 
@@ -52,15 +51,15 @@ function ControlContent({ sub, view, detail, isDark }) {
       if (view === 'finder') return <PartsFinderSettings isDark={isDark} />;
       return section('products');
     case 'terms':
-      if (view === 'loyalty' && detail === 'club') return <PartnerAdminPanel />;
-      if (view === 'loyalty') return detail === 'promo' ? <PromoCodesSection isDark={isDark} /> : section('bonus');
       if (view === 'returns') return <ReturnSettingsPanel />;
       if (view === 'finance') return <AdminWarehousePage sub="finance" />;
       if (view === 'delivery') return detail === 'terms' ? <AdminWarehousePage sub="delivery" /> : <DeliveryTab isDark={isDark} />;
-      if (detail === 'wallets') return section('wallets');
       return detail === 'invoice' ? <InvoiceSettings isDark={isDark} /> : section('payments');
     case 'content':
       return view === 'footer' ? <FooterTab isDark={isDark} /> : section(view);
+    case 'loyalty':
+      if (view === 'club') return <PartnerAdminPanel />;
+      return view === 'promo' ? <PromoCodesSection isDark={isDark} /> : section('bonus');
     case 'administration':
       if (view === 'staff') return <AdminStaffPage />;
       return view === 'logs' ? section('logs') : <MaintenanceTab isDark={isDark} />;
@@ -73,7 +72,7 @@ export default function AdminControlHub({ sub = 'overview' }) {
   const [params] = useSearchParams();
   const { isDark } = useTheme();
   const { isEnabled } = useFeatures();
-  const available = (ADMIN_CONTROL_VIEWS[sub] || []).filter(([key, , feature]) => (sub === 'terms' && key === 'loyalty') || !feature || isEnabled(feature));
+  const available = (ADMIN_CONTROL_VIEWS[sub] || []).filter(([, , feature]) => !feature || isEnabled(feature));
   const selected = available.find(([key]) => key === params.get('view')) || available[0];
   const view = selected?.[0];
   const details = sub === 'terms' ? termsDetails[view]?.filter(([, , feature]) => !feature || isEnabled(feature)) : undefined;
