@@ -379,6 +379,12 @@ async def members(user=Depends(admin)):
     return out
 
 
+@router.get("/admin/partner/members/{uid}/access")
+async def member_access(uid:str,user=Depends(admin)):
+    m=await db.partner_members.find_one({"_id":uid},{"partner_enabled":1})
+    return {"partner_enabled":bool(m and m.get("partner_enabled"))}
+
+
 @router.patch("/admin/partner/members/{uid}")
 @router.put("/admin/partner/members/{uid}")
 async def update_member(uid:str,body:dict,user=Depends(admin)):

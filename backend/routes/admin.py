@@ -87,8 +87,10 @@ async def get_admin_users(user=Depends(get_current_user)):
     for o in all_orders:
         orders_by_user[o.get("user_id")].append(o)
 
+    manager_names = {m["id"]: m.get("name") async for m in db.users.find({"role": "manager"}, {"_id": 0, "id": 1, "name": 1})}
     for u in users:
         user_orders = orders_by_user.get(u["id"], [])
+        u["manager_name"] = manager_names.get(u.get("manager_id"))
         
         # Basic stats
         u["orders_count"] = len(user_orders)

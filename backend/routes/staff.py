@@ -470,6 +470,12 @@ class BindIn(BaseModel):
     include_past_orders: bool = False
 
 
+@router.get("/admin/managers-brief")
+async def managers_brief(user=Depends(get_current_user)):
+    _admin(user)
+    return await db.users.find({"role": "manager", "deleted_at": None}, {"_id": 0, "id": 1, "name": 1, "email": 1}).sort("name", 1).to_list(500)
+
+
 @router.get("/admin/staff-clients")
 async def all_clients_for_binding(search: str = "", user=Depends(get_current_user)):
     _admin(user)

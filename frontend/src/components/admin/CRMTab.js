@@ -8,6 +8,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import axios from 'axios';
 import { toast } from 'sonner';
 
+import { ClientSettingsPanel } from './ClientSettingsPanel';
+
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 // Sub-tab component for CRM section (Analytics + Clients)
@@ -248,8 +250,6 @@ export const CRMTab = ({
                             <User className="w-4 h-4" />
                             Личные данные
                           </h4>
-                          <Link className="mb-3 inline-block text-sm font-semibold text-teal-700" to={'/admin/crm?sub=conditions&client=' + encodeURIComponent(user.id)}>Индивидуальные условия</Link>
-                          <Link className="mb-3 ml-4 inline-block text-sm font-semibold text-teal-700" to={'/admin?sub=loyalty&view=club&clubTab=members&client=' + encodeURIComponent(user.id)}>Партнёрский доступ</Link>
                           <div className="space-y-3">
                             <div className="flex justify-between">
                               <span className={`text-sm ${isDark ? 'text-zinc-500' : 'text-zinc-500'}`}>ФИО:</span>
@@ -324,6 +324,7 @@ export const CRMTab = ({
                           </div>
                         </div>
                       </div>
+                      <ClientSettingsPanel user={user} setUsers={setUsers} onBlock={handleBlockUser} />
                     </motion.div>
                   )}
                 </AnimatePresence>
