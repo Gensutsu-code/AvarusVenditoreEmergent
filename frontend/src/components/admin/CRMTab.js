@@ -1,7 +1,7 @@
 import { getWorkspacePreferences } from '../../lib/workspacePreferences';
 import { useState, useEffect, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Users, BarChart3, TrendingUp, Calendar, Pencil, Trash2, ChevronDown, User, ShoppingBag, Package, Clock, DollarSign, Target, RefreshCw, ShieldOff, ShieldCheck, Plus, Minus, X } from 'lucide-react';
+import { Users, BarChart3, TrendingUp, Calendar, Pencil, Trash2, ChevronDown, User, ShoppingBag, Package, Clock, DollarSign, Target, RefreshCw, Activity, ShieldOff, ShieldCheck, Plus, Minus, X } from 'lucide-react';
 import { Button } from '../../components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../components/ui/select';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -199,6 +199,16 @@ export const CRMTab = ({
                   {/* Right side - orders info and actions */}
                   <div className="flex items-center gap-6">
                     <div className="flex items-center gap-1">
+                      {onViewAnalytics && <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-teal-600 hover:text-teal-700"
+                        onClick={(e) => { e.stopPropagation(); onViewAnalytics({ id: user.id, name: user.name || user.email }); }}
+                        data-testid={`analytics-user-${user.id}`}
+                        title="Действия клиента"
+                      >
+                        <Activity className="w-4 h-4" />
+                      </Button>}
                       <Button 
                         variant="ghost" 
                         size="sm"
