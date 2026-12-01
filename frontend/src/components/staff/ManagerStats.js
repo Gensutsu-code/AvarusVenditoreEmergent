@@ -32,11 +32,15 @@ const Td = ({ children, right, className = '' }) => <td className={`px-3 py-2 te
 export const ManagerStatsView = ({ stats }) => {
   const [openOrder, setOpenOrder] = useState(null);
   if (!stats) return null;
+  // the manager's own view has no business profit: show his income instead
+  const own = stats.profit === undefined;
+  const pk = own ? 'income' : 'profit';
+  const pLabel = own ? 'Ваш доход' : 'Прибыль';
   return (
     <div className="space-y-5" data-testid="manager-stats">
-      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+      <div className={`grid grid-cols-2 gap-3 ${own ? 'lg:grid-cols-5' : 'lg:grid-cols-6'}`}>
         <Kpi label="Продано на сумму" value={money(stats.revenue)} testid="stat-revenue" />
-        <Kpi label="Прибыль" value={money(stats.profit)} accent={stats.profit >= 0 ? 'text-emerald-600' : 'text-rose-600'} testid="stat-profit" />
+        {!own && <Kpi label="Прибыль" value={money(stats.profit)} accent={stats.profit >= 0 ? 'text-emerald-600' : 'text-rose-600'} testid="stat-profit" />}
         <Kpi label={`Вознаграждение (${stats.commission_percent}% ${stats.commission_base === 'sales' ? 'с продаж' : 'с прибыли'}${stats.commission_individual ? ', инд.' : ''})`} value={money(stats.commission)} accent="text-teal-600" testid="stat-commission" />
         <Kpi label="Ожидается по заказам в работе" value={money(stats.commission_expected)} accent="text-amber-600" testid="stat-commission-expected" />
         <Kpi label="Заказов" value={stats.orders_count} testid="stat-orders" />
@@ -51,11 +55,11 @@ export const ManagerStatsView = ({ stats }) => {
             <div className="rounded-xl border border-slate-200 bg-white overflow-hidden" data-testid="stats-by-client">
               <p className="px-4 pt-3 pb-1 font-semibold text-slate-800">По клиентам</p>
               <div className="overflow-x-auto"><table className="w-full">
-                <thead><tr><Th>Клиент</Th><Th right>Заказов</Th><Th right>Сумма</Th><Th right>Прибыль</Th></tr></thead>
+                <thead><tr><Th>Клиент</Th><Th right>Заказов</Th><Th right>Сумма</Th><Th right>{pLabel}</Th></tr></thead>
                 <tbody>{stats.by_client.map((c) => (
                   <tr key={c.user_id} className="border-t border-slate-100">
                     <Td><span className="font-medium text-slate-800">{c.name || '—'}</span><span className="block text-[11px] text-slate-400">{c.email}</span></Td>
-                    <Td right>{c.orders}</Td><Td right>{money(c.revenue)}</Td><Td right className="text-emerald-600 font-medium">{money(c.profit)}</Td>
+                    <Td right>{c.orders}</Td><Td right>{money(c.revenue)}</Td><Td right className="text-emerald-600 font-medium">{money(c[pk])}</Td>
                   </tr>
                 ))}</tbody>
               </table></div>
@@ -63,11 +67,11 @@ export const ManagerStatsView = ({ stats }) => {
             <div className="rounded-xl border border-slate-200 bg-white overflow-hidden" data-testid="stats-by-product">
               <p className="px-4 pt-3 pb-1 font-semibold text-slate-800">По товарам</p>
               <div className="overflow-x-auto max-h-96 overflow-y-auto"><table className="w-full">
-                <thead><tr><Th>Товар</Th><Th right>Кол-во</Th><Th right>Сумма</Th><Th right>Прибыль</Th></tr></thead>
+                <thead><tr><Th>Товар</Th><Th right>Кол-во</Th><Th right>Сумма</Th><Th right>{pLabel}</Th></tr></thead>
                 <tbody>{stats.by_product.map((p) => (
                   <tr key={p.product_id} className="border-t border-slate-100">
                     <Td><span className="font-medium text-slate-800">{p.name}</span><span className="block text-[11px] font-mono text-slate-400">{p.article}</span></Td>
-                    <Td right>{p.quantity}</Td><Td right>{money(p.revenue)}</Td><Td right className="text-emerald-600 font-medium">{money(p.profit)}</Td>
+                    <Td right>{p.quantity}</Td><Td right>{money(p.revenue)}</Td><Td right className="text-emerald-600 font-medium">{money(p[pk])}</Td>
                   </tr>
                 ))}</tbody>
               </table></div>
@@ -85,7 +89,7 @@ export const ManagerStatsView = ({ stats }) => {
                   <span className="text-xs text-slate-400 hidden sm:inline">{fmtDate(o.created_at)}</span>
                   <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">{STATUS[o.status] || o.status}</span>
                   <span className="text-sm font-semibold text-slate-800 w-24 text-right">{money(o.revenue)}</span>
-                  <span className="text-sm font-semibold text-emerald-600 w-24 text-right">{money(o.profit)}</span>
+                  <span className="text-sm font-semibold text-emerald-600 w-24 text-right">{money(o[pk])}</span>
                 </button>
                 {openOrder === o.id && (
                   <div className="px-11 pb-3 space-y-1">
@@ -94,7 +98,7 @@ export const ManagerStatsView = ({ stats }) => {
                         <span className="flex-1 truncate">{i.name} <span className="font-mono text-[11px] text-slate-400">{i.article}</span></span>
                         <span>{i.quantity} шт.</span>
                         <span className="w-24 text-right">{money(i.revenue)}</span>
-                        <span className="w-24 text-right text-emerald-600">{money(i.profit)}</span>
+                        <span className="w-24 text-right text-emerald-600">{money(i[pk])}</span>
                       </div>
                     ))}
                   </div>

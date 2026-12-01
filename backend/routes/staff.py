@@ -215,11 +215,13 @@ async def _manager_stats(manager: dict, period: str, detailed: bool = True, clie
             if line_cost is None:
                 line_cost = fallback.get(i.get("product_id"), 0) * qty
             o_cost += line_cost
-            bp = by_product.setdefault(i.get("product_id"), {"product_id": i.get("product_id"), "name": i.get("name"), "article": i.get("article"), "quantity": 0, "revenue": 0.0, "profit": 0.0})
+            line_income = commission_amount(line_rev, line_cost, pct, base)
+            bp = by_product.setdefault(i.get("product_id"), {"product_id": i.get("product_id"), "name": i.get("name"), "article": i.get("article"), "quantity": 0, "revenue": 0.0, "profit": 0.0, "income": 0.0})
             bp["quantity"] += qty
             bp["revenue"] += line_rev
             bp["profit"] += line_rev - line_cost
-            lines.append({"name": i.get("name"), "article": i.get("article"), "quantity": qty, "revenue": round(line_rev, 2), "profit": round(line_rev - line_cost, 2)})
+            bp["income"] += line_income
+            lines.append({"name": i.get("name"), "article": i.get("article"), "quantity": qty, "revenue": round(line_rev, 2), "profit": round(line_rev - line_cost, 2), "income": round(line_income, 2)})
         revenue += goods
         cost += o_cost
         # always the current terms of the manager who handles the order
@@ -229,12 +231,13 @@ async def _manager_stats(manager: dict, period: str, detailed: bool = True, clie
             commission += o_commission
         else:
             expected += o_commission
-        bc = by_client.setdefault(o["user_id"], {"user_id": o["user_id"], "name": o.get("full_name") or "", "orders": 0, "revenue": 0.0, "profit": 0.0})
+        bc = by_client.setdefault(o["user_id"], {"user_id": o["user_id"], "name": o.get("full_name") or "", "orders": 0, "revenue": 0.0, "profit": 0.0, "income": 0.0})
         bc["orders"] += 1
         bc["revenue"] += goods
         bc["profit"] += goods - o_cost
+        bc["income"] += o_commission
         order_rows.append({"id": o["id"], "created_at": o.get("created_at"), "status": o.get("status"), "user_id": o["user_id"],
-                           "revenue": round(goods, 2), "profit": round(goods - o_cost, 2), "items": lines})
+                           "revenue": round(goods, 2), "profit": round(goods - o_cost, 2), "income": round(max(0.0, o_commission), 2), "items": lines})
 
     profit = revenue - cost
     result = {
@@ -248,15 +251,26 @@ async def _manager_stats(manager: dict, period: str, detailed: bool = True, clie
         for c in by_client.values():
             u = names.get(c["user_id"], {})
             c["name"], c["email"] = u.get("name") or c["name"], u.get("email", "")
-            c["revenue"], c["profit"] = round(c["revenue"], 2), round(c["profit"], 2)
+            c["revenue"], c["profit"], c["income"] = round(c["revenue"], 2), round(c["profit"], 2), round(max(0.0, c["income"]), 2)
         for p in by_product.values():
-            p["revenue"], p["profit"] = round(p["revenue"], 2), round(p["profit"], 2)
+            p["revenue"], p["profit"], p["income"] = round(p["revenue"], 2), round(p["profit"], 2), round(max(0.0, p["income"]), 2)
         for r in order_rows:
             r["client_name"] = by_client[r["user_id"]]["name"]
         result["by_client"] = sorted(by_client.values(), key=lambda x: -x["revenue"])
         result["by_product"] = sorted(by_product.values(), key=lambda x: -x["revenue"])
         result["orders"] = order_rows[:500]
     return result
+
+
+def _own_view(stats: dict) -> dict:
+    """Manager sees only his own income, never the business profit or cost."""
+    for k in ("cost", "profit"):
+        stats.pop(k, None)
+    for row in stats.get("by_client", []) + stats.get("by_product", []) + stats.get("orders", []):
+        row.pop("profit", None)
+        for line in row.get("items", []):
+            line.pop("profit", None)
+    return stats
 
 
 # ==================== STAFF CRUD (admin) ====================
@@ -552,7 +566,7 @@ async def _own_client(manager, user_id: str):
 @router.get("/manager/overview")
 async def manager_overview(period: str = "month", user=Depends(get_current_user)):
     _manager(user)
-    return await _manager_stats(user, period)
+    return _own_view(await _manager_stats(user, period))
 
 
 @router.get("/manager/clients")
@@ -656,7 +670,7 @@ PRODUCT_PUBLIC = {"_id": 0, "id": 1, "name": 1, "article": 1, "manufacturer": 1,
 async def manager_client_stats(user_id: str, period: str = "all", user=Depends(get_current_user)):
     _manager(user)
     await _own_client(user, user_id)
-    return await _manager_stats(user, period, client_id=user_id)
+    return _own_view(await _manager_stats(user, period, client_id=user_id))
 
 
 @router.get("/manager/orders")
