@@ -1,0 +1,34 @@
+{
+  "summary": "Tested the product discount price (formerly 'individual price') for wholesale clients, the 48h expiry, the payment-method discount for wholesale, and the admin/client UI. Backend: 5/5 pytest passed. The wholesale request stores current_price=45000 (wholesale), retail_price=60000 and client_status='wholesale'. A retail request stores 60000/'retail'. A duplicate pending request returns 400. The payment adjustment (cash -10%, balance 0, card +10%) applies to a wholesale cart in /api/cart/quote. Approve sets expires_at = now+48h. /api/products/my-individual-prices returns {prices, expires}. The cart, quote and preview use 40000 (x0.9 for cash). After expires_at is set in the past, the price disappears from my-individual-prices, the cart, the quote and the UI, and the request-discount button returns. Frontend: the catalog list card shows strikethrough 45 000 + 40 000 + badge 'Ваша цена · до 03.12, 19:56' with the one-order hover title. The product page shows individual-price-badge + individual-price-terms (one order / deadline / removed if not ordered). The cart shows item-your-price '45 000 → 40 000 × 1' + note, with 'Скидка за оплату (10%)' visible for the wholesale client. Admin request detail shows 'Оптовая цена клиента: 45 000 ₽ (розница 60 000 ₽)' and 'Одобрено — скидочная цена: 40 000 ₽'. Admin catalog cards show 'Розница: 60 000 ₽' / 'Опт: 45 000 ₽' / 'Опт: как розница'. The bulk view shows 'розн. 60 000 ₽' / 'опт 45 000 ₽' / 'опт —'. The /admin/features title reads 'Скидочная цена на товар', and no 'индивидуальная цена' wording is left in the frontend. NOT executed: placing a real order to prove the one-time deactivation, because creating an order sends a Telegram notice to the owner's admin chat. Only a code review was done for that part (orders.py create_order deactivates used_individual_price_product_ids with active=False + used_in_order_id). Also not checked: the catalog grid view (no view-toggle testid found; the list view was checked).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "individual_prices expiry", "issue": "Expired prices are only filtered at read time (expires_at > now). The docs stay active=True and the discount_request stays 'approved' forever, so the client's 'Мои обращения' still shows an approved price after it lapsed. Consider a status/label 'истекла' or a periodic cleanup."},
+      {"endpoint": "live_price_query", "issue": "expires_at is compared as an ISO string. This works because every writer uses datetime.isoformat() in UTC (+00:00). Any future writer using 'Z' or another format would break the comparison. Consider storing a datetime."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "lib/siteFeatures.js price_requests 'full' description", "issues": ["Still says the approved price works 'до оформления заказа'. It does not mention the 48-hour limit."]},
+      {"screen": "Client pages", "issues": ["If the page stays open past expires_at, the badge stays until IndividualPriceContext refreshes. The backend correctly refuses the price."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter134_discount_price.py", "/app/backend/tests/dp_ui_fixture.py", "/app/test_reports/pytest/pytest_iter134.xml"],
+  "action_items": [
+    "Optional: update the siteFeatures.js price_requests description to mention 'один заказ, 48 часов'",
+    "Optional: show expired approved requests as 'истекла' in the client's 'Мои обращения' / the admin list",
+    "Manual check needed: place one order with an approved discount price and confirm the price is deactivated (not run, to avoid a real Telegram notice to the owner)"
+  ],
+  "critical_code_review_comments": [
+    "All readers of individual_prices (orders x3, admin_carts x2, products, discount_requests, staff) use live_price_query. admin_carts edit also refreshes expires_at.",
+    "The startup migration only adds expires_at to active docs that lack it, so it does not keep extending prices."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter134_discount_price.py", "/app/backend/tests/dp_ui_fixture.py"],
+  "success_rate": {"backend": "100% (5/5)", "frontend": "100% of checked flows"},
+  "seed_data_creation": "TEST_DP_*/TEST_DPUI_* users, products, discount requests and individual prices were created and deleted by id (verified 0 left). 3 discount requests were created via the API, which sent admin notifications titled with TEST_ names.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Run: pytest --noconftest -p no:xdist backend/tests/test_iter134_discount_price.py. UI: python backend/tests/dp_ui_fixture.py setup [pending] -> /tmp/dp_ctx.json (tokens for cookie access_token), then '... cleanup'. Admin discount requests: /admin/communications?sub=discounts&kind=prices. Bulk view: /admin?sub=catalog&view=bulk. Payment settings: cash -10, card +10, balance 0."
+}

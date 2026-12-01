@@ -133,6 +133,22 @@ async def reject_discount_offer(request_id: str, data: ClientRejectBody, user=De
     return await db.discount_requests.find_one({"id": request_id}, {"_id": 0})
 
 
+async def _with_price_state(requests):
+    """Approved product prices show as 'used' after the order or 'expired' after 48 hours."""
+    ids = [r["id"] for r in requests if r.get("product_id") and r.get("status") == "approved"]
+    if ids:
+        now = datetime.now(timezone.utc).isoformat()
+        prices = {p["request_id"]: p async for p in db.individual_prices.find({"request_id": {"$in": ids}}, {"_id": 0, "request_id": 1, "active": 1, "expires_at": 1, "used_in_order_id": 1})}
+        for r in requests:
+            p = prices.get(r["id"])
+            if r["id"] in ids and p:
+                if p.get("used_in_order_id"):
+                    r["status"] = "used"
+                elif not p.get("active") or (p.get("expires_at") or "") <= now:
+                    r["status"] = "expired"
+    return requests
+
+
 # --- Client endpoints ---
 
 @router.post("/discount-requests")
@@ -200,7 +216,7 @@ async def get_my_discount_requests(user=Depends(get_current_user)):
         {"user_id": user["id"]},
         {"_id": 0}
     ).sort("created_at", -1).to_list(100)
-    return requests
+    return await _with_price_state(requests)
 
 
 @router.get("/individual-prices/my")
@@ -221,7 +237,7 @@ async def get_all_discount_requests(user=Depends(get_current_user)):
     requests = await db.discount_requests.find(
         {}, {"_id": 0}
     ).sort("created_at", -1).to_list(500)
-    return requests
+    return await _with_price_state(requests)
 
 
 @router.put("/admin/discount-requests/{request_id}/approve")

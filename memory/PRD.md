@@ -465,3 +465,8 @@ Owner reported the admin panel was very slow to load. Root cause: `GET /api/admi
 
 ## 2026-12 Manager sees only own income
 - /manager/overview and /manager/clients/{id}/stats strip business profit/cost (_own_view in routes/staff.py); rows carry `income` (manager commission). ManagerStatsView shows "Ваш доход" columns when profit is absent; admin view unchanged.
+
+## 2026-12 Wholesale prices & discount prices
+- products.wholesale_price; wholesale clients (customer_status=wholesale) pay it (retail if empty), no status/individual % discount or promo; payment-method adjustment and product discount requests still apply. Helpers in database.py: client_product, client_products_map, is_wholesale.
+- Cart discount request only when goods total >= feature setting cart_discounts.min_cart_total (100000); button disabled with tooltip.
+- "Индивидуальная цена" renamed "скидочная цена". individual_prices.expires_at = approval+48h (live_price_query), one order only; requests show status used/expired via _with_price_state.

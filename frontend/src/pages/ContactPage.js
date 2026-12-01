@@ -23,6 +23,8 @@ const REQ_STATUS = {
   offered: { label: 'Предложение', cls: 'bg-teal-100 text-teal-700', Icon: Tag },
   accepted: { label: 'Принято вами', cls: 'bg-emerald-100 text-emerald-700', Icon: CheckCircle },
   approved: { label: 'Одобрено', cls: 'bg-emerald-100 text-emerald-700', Icon: CheckCircle },
+  expired: { label: 'Истекла', cls: 'bg-slate-100 text-slate-500', Icon: Clock },
+  used: { label: 'Использована', cls: 'bg-slate-100 text-slate-500', Icon: CheckCircle },
   completed: { label: 'Выполнен', cls: 'bg-emerald-100 text-emerald-700', Icon: CheckCircle },
   rejected: { label: 'Отклонён', cls: 'bg-rose-100 text-rose-700', Icon: XCircle },
   rejected_by_client: { label: 'Отклонён вами', cls: 'bg-rose-100 text-rose-700', Icon: XCircle },

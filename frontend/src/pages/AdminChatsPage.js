@@ -530,7 +530,7 @@ export default function AdminChatsPage({ activeTab = 'chats' }) {
                         req.status === 'approved' ? 'bg-green-100 text-green-700' :
                         'bg-red-100 text-red-700'
                       }`}>
-                        {req.status === 'pending' ? 'Ожидает' : req.status === 'approved' ? 'Одобрен' : 'Отклонён'}
+                        {req.status === 'pending' ? 'Ожидает' : req.status === 'approved' ? 'Одобрен' : req.status === 'used' ? 'Использован' : req.status === 'expired' ? 'Истёк' : 'Отклонён'}
                       </span>
                     </div>
                   </div>
@@ -587,17 +587,17 @@ export default function AdminChatsPage({ activeTab = 'chats' }) {
                     {/* Already processed */}
                     {!['pending', 'offered'].includes(selectedRequest.status) && (
                       <div className={`p-4 rounded-xl ${
-                        ['approved', 'accepted'].includes(selectedRequest.status)
+                        ['approved', 'accepted', 'used', 'expired'].includes(selectedRequest.status)
                           ? isDark ? 'bg-green-500/10 border border-green-500/30' : 'bg-green-50 border border-green-200'
                           : isDark ? 'bg-red-500/10 border border-red-500/30' : 'bg-red-50 border border-red-200'
                       }`}>
                         <p className={`text-sm font-bold ${
-                          ['approved', 'accepted'].includes(selectedRequest.status)
+                          ['approved', 'accepted', 'used', 'expired'].includes(selectedRequest.status)
                             ? isDark ? 'text-green-400' : 'text-green-700'
                             : isDark ? 'text-red-400' : 'text-red-700'
                         }`}>
                           {selectedRequest.product_id
-                            ? (selectedRequest.status === 'approved' ? `Одобрено — скидочная цена: ${new Intl.NumberFormat('ru-RU').format(selectedRequest.individual_price)} ₽` : 'Отклонено')
+                            ? (['approved', 'used', 'expired'].includes(selectedRequest.status) ? `${{ approved: 'Одобрено', used: 'Использована в заказе', expired: 'Истекла (48 ч)' }[selectedRequest.status]} — скидочная цена: ${new Intl.NumberFormat('ru-RU').format(selectedRequest.individual_price)} ₽` : 'Отклонено')
                             : (selectedRequest.status === 'approved' ? `Скидка применена: ${selectedRequest.approved_discount}%`
                               : selectedRequest.status === 'accepted' ? `Клиент принял: ${selectedRequest.approved_discount || selectedRequest.offered_discount}%`
                               : selectedRequest.status === 'rejected_by_client' ? 'Клиент отклонил предложение'

@@ -83,7 +83,6 @@ DISCOUNT_PRICE_HOURS = 48
 
 
 def discount_price_expiry() -> str:
-    from datetime import timedelta
     return (datetime.now(timezone.utc) + timedelta(hours=DISCOUNT_PRICE_HOURS)).isoformat()
 
 
