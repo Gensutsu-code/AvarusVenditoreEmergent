@@ -153,7 +153,7 @@ export default function AdminChatsPage({ activeTab = 'chats' }) {
 
   const handleApproveRequest = async (reqId) => {
     if (!adminPrice || parseFloat(adminPrice) <= 0) {
-      toast.error('Укажите индивидуальную цену');
+      toast.error('Укажите скидочную цену');
       return;
     }
     setProcessing(true);
@@ -522,7 +522,7 @@ export default function AdminChatsPage({ activeTab = 'chats' }) {
                           {req.product_name}
                         </p>
                         <p className={`text-xs font-mono ${isDark ? 'text-zinc-600' : 'text-slate-400'}`}>
-                          {req.product_article} · {new Intl.NumberFormat('ru-RU').format(req.current_price)} ₽
+                          {req.product_article} · {req.client_status === 'wholesale' ? 'опт ' : ''}{new Intl.NumberFormat('ru-RU').format(req.current_price)} ₽
                         </p>
                       </div>
                       <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${
@@ -551,7 +551,8 @@ export default function AdminChatsPage({ activeTab = 'chats' }) {
                         <h3 className={`font-bold ${isDark ? 'text-zinc-100' : 'text-slate-800'}`}>{selectedRequest.product_name}</h3>
                         <p className={`text-sm font-mono ${isDark ? 'text-zinc-500' : 'text-slate-500'}`}>{selectedRequest.product_article}</p>
                         <p className={`text-sm ${isDark ? 'text-zinc-400' : 'text-slate-600'}`}>
-                          Текущая цена: <span className="font-bold">{new Intl.NumberFormat('ru-RU').format(selectedRequest.current_price)} ₽</span>
+                          {selectedRequest.client_status === 'wholesale' ? 'Оптовая цена клиента' : 'Текущая цена'}: <span className="font-bold" data-testid="discount-request-current-price">{new Intl.NumberFormat('ru-RU').format(selectedRequest.current_price)} ₽</span>
+                          {selectedRequest.client_status === 'wholesale' && selectedRequest.retail_price != null && <span className="ml-2 text-xs text-slate-400" data-testid="discount-request-retail-price">(розница {new Intl.NumberFormat('ru-RU').format(selectedRequest.retail_price)} ₽)</span>}
                         </p>
                       </div>
                     </div>
@@ -596,7 +597,7 @@ export default function AdminChatsPage({ activeTab = 'chats' }) {
                             : isDark ? 'text-red-400' : 'text-red-700'
                         }`}>
                           {selectedRequest.product_id
-                            ? (selectedRequest.status === 'approved' ? `Одобрено — индивидуальная цена: ${new Intl.NumberFormat('ru-RU').format(selectedRequest.individual_price)} ₽` : 'Отклонено')
+                            ? (selectedRequest.status === 'approved' ? `Одобрено — скидочная цена: ${new Intl.NumberFormat('ru-RU').format(selectedRequest.individual_price)} ₽` : 'Отклонено')
                             : (selectedRequest.status === 'approved' ? `Скидка применена: ${selectedRequest.approved_discount}%`
                               : selectedRequest.status === 'accepted' ? `Клиент принял: ${selectedRequest.approved_discount || selectedRequest.offered_discount}%`
                               : selectedRequest.status === 'rejected_by_client' ? 'Клиент отклонил предложение'
@@ -614,7 +615,7 @@ export default function AdminChatsPage({ activeTab = 'chats' }) {
                       <div className={`p-4 rounded-xl space-y-3 ${isDark ? 'bg-zinc-800/30 border border-zinc-700/50' : 'bg-white border border-slate-200'}`}>
                         <p className={`text-xs font-bold uppercase tracking-wider ${isDark ? 'text-zinc-500' : 'text-slate-400'}`}>Ваш ответ</p>
                         <div>
-                          <label className={`text-xs font-semibold block mb-1 ${isDark ? 'text-zinc-400' : 'text-slate-600'}`}>Индивидуальная цена (₽)</label>
+                          <label className={`text-xs font-semibold block mb-1 ${isDark ? 'text-zinc-400' : 'text-slate-600'}`}>Скидочная цена (₽)</label>
                           <Input type="number" value={adminPrice} onChange={(e) => setAdminPrice(e.target.value)} placeholder="Укажите цену..." className={`${isDark ? 'bg-zinc-900 border-zinc-700 text-zinc-100' : ''}`} data-testid="admin-price-input" />
                         </div>
                         <div>

@@ -7,6 +7,7 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useFeatures } from '../context/FeaturesContext';
 import { useIndividualPrice } from '../context/IndividualPriceContext';
+import { YourPriceNote, yourPriceHint } from '../components/YourPriceNote';
 import { FavoritesButton } from '../components/FavoritesButton';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -31,7 +32,7 @@ export default function ProductPage() {
   const [quantity, setQuantity] = useState(1);
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [addingToCart, setAddingToCart] = useState(false);
-  const { getIndividualPrice } = useIndividualPrice();
+  const { getIndividualPrice, getPriceExpiry } = useIndividualPrice();
   const individualPrice = getIndividualPrice(id);
   const [discountOpen, setDiscountOpen] = useState(false);
   const [requestOpen, setRequestOpen] = useState(false);
@@ -345,9 +346,8 @@ export default function ProductPage() {
                       <p className="text-4xl font-bold text-emerald-600" data-testid="product-price">
                         {formatPrice(individualPrice)} <span className="text-lg text-slate-400">₽</span>
                       </p>
-                      <p className="text-xs text-emerald-700 font-semibold mt-1 inline-flex items-center gap-1 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-md" data-testid="individual-price-badge">
-                        <Handshake className="w-3 h-3" /> Ваша цена по договорённости
-                      </p>
+                      <YourPriceNote expiresAt={getPriceExpiry(id)} testid="individual-price-badge" />
+                      <p className="text-xs text-slate-500 mt-1.5 max-w-sm" data-testid="individual-price-terms">{yourPriceHint(getPriceExpiry(id))} Если не оформить заказ за это время, скидка удаляется.</p>
                     </div>
                   ) : (() => {
                     const discount = computeDiscount(product, quantity);

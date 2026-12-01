@@ -246,7 +246,7 @@ const PANELS = {
 
 const destinations = {
   cart_discounts: ['Заявки на скидку на корзину', '/admin/communications?sub=discounts&kind=cart'],
-  price_requests: ['Запросы индивидуальной цены', '/admin/communications?sub=discounts&kind=prices'],
+  price_requests: ['Запросы скидочной цены', '/admin/communications?sub=discounts&kind=prices'],
   product_requests: ['Запросы товара под заказ', '/admin/communications?sub=requests'],
   admin_carts: ['Корзины клиентов', '/admin/crm?sub=carts'],
   credit: ['Лимиты и задолженность', '/admin/crm?sub=credit'],

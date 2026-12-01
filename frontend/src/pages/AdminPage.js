@@ -1427,8 +1427,11 @@ export default function AdminPage({ section = 'products', crmView, bonusView, no
                                 {product.article}
                               </p>
                               <h3 className="font-semibold text-sm text-slate-800 line-clamp-2 leading-tight">{product.name}</h3>
-                              <p className="text-xs text-teal-600 font-bold mt-0.5">
-                                {formatPrice(product.price)} ₽
+                              <p className="text-xs text-teal-600 font-bold mt-0.5" data-testid={`admin-product-retail-${product.id}`}>
+                                Розница: {formatPrice(product.price)} ₽
+                              </p>
+                              <p className="text-xs text-indigo-600 font-bold" data-testid={`admin-product-wholesale-${product.id}`}>
+                                Опт: {product.wholesale_price > 0 ? `${formatPrice(product.wholesale_price)} ₽` : <span className="font-normal text-slate-400">как розница</span>}
                               </p>
                             </div>
                             <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">

@@ -5,7 +5,7 @@ from typing import Optional
 from datetime import datetime, timezone
 import uuid
 
-from database import db, get_current_user, client_product, client_products_map
+from database import db, get_current_user, client_product, client_products_map, live_price_query, discount_price_expiry
 from routes.orders import compute_promo_discount
 
 from routes.features import fsettings, is_on
@@ -60,7 +60,7 @@ async def get_all_carts(user=Depends(get_current_user)):
 
     # Batch fetch individual prices
     ind_prices = await db.individual_prices.find(
-        {"user_id": {"$in": user_ids}, "active": True},
+        live_price_query(user_id={"$in": user_ids}),
         {"_id": 0}
     ).to_list(10000)
     ind_prices_map = {}
@@ -138,7 +138,7 @@ async def get_user_cart(user_id: str, user=Depends(get_current_user)):
     products_map = client_products_map(products, client)
 
     ind_prices = await db.individual_prices.find(
-        {"user_id": user_id, "active": True, "product_id": {"$in": product_ids}},
+        live_price_query(user_id=user_id, product_id={"$in": product_ids}),
         {"_id": 0}
     ).to_list(100)
     ind_prices_map = {ip["product_id"]: ip["price"] for ip in ind_prices}
@@ -237,7 +237,7 @@ async def admin_update_cart_item(user_id: str, product_id: str, body: AdminCartU
         if existing_ip:
             await db.individual_prices.update_one(
                 {"user_id": user_id, "product_id": product_id, "active": True},
-                {"$set": {"price": body.price, "updated_at": datetime.now(timezone.utc).isoformat()}}
+                {"$set": {"price": body.price, "expires_at": discount_price_expiry(), "updated_at": datetime.now(timezone.utc).isoformat()}}
             )
         else:
             await db.individual_prices.insert_one({
@@ -246,6 +246,7 @@ async def admin_update_cart_item(user_id: str, product_id: str, body: AdminCartU
                 "product_id": product_id,
                 "price": body.price,
                 "active": True,
+                "expires_at": discount_price_expiry(),
                 "created_at": datetime.now(timezone.utc).isoformat()
             })
 

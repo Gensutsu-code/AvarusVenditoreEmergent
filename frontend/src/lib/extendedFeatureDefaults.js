@@ -2,7 +2,7 @@ export const extendedFeatureDefaults = {
   catalog_ui: { show_popular: true, show_new: true, show_discounts: true, search_min_chars: 2, search_limit: 8 },
   price_requests: {
     photo_mode: 'optional',
-    instructions: 'Если вы нашли товар дешевле чем у нас, просто пришлите нам скриншот или накладную с артикулом и ценой товара. Мы рассмотрим ваш случай и сделаем для вас индивидуальную цену.',
+    instructions: 'Если вы нашли товар дешевле чем у нас, просто пришлите нам скриншот или накладную с артикулом и ценой товара. Мы рассмотрим ваш случай и сделаем для вас скидочную цену.',
   },
   cart_discounts: { max_requested_percent: 90, min_cart_total: 100000 },
   ai_assistant: {

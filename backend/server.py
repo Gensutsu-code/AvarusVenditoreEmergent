@@ -148,6 +148,9 @@ async def ensure_indexes():
     for collection, fields in INDEXES.items():
         for field in fields:
             await db[collection].create_index(field)
+    # discount prices approved before the 48-hour rule get 48 hours from now
+    from database import discount_price_expiry
+    await db.individual_prices.update_many({"active": True, "expires_at": {"$exists": False}}, {"$set": {"expires_at": discount_price_expiry()}})
     await db.login_attempts.create_index("key")
     await db.login_attempts.create_index("at", expireAfterSeconds=3600)
     await db.search_demand_events.create_index([("day", 1), ("source", 1)])

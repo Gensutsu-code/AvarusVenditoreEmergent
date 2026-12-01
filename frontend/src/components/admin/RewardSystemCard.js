@@ -65,7 +65,7 @@ export const RewardSystemCard = ({ systemKey: k, title, cfg, targets, onChange }
 
       <ToggleRow
         label="Не начислять на товары со скидкой"
-        hint="Акционные товары, индивидуальные цены, скидка на корзину и заказы с промокодом"
+        hint="Акционные товары, скидочные цены, скидка на корзину и заказы с промокодом"
         checked={cfg.exclude_discounted}
         onChange={(v) => set({ exclude_discounted: v })}
         testid={`reward-${k}-exclude-discounted`}

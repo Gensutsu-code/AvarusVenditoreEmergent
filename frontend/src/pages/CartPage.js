@@ -12,6 +12,7 @@ import { Textarea } from '../components/ui/textarea';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../components/ui/dialog';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
+import { YourPriceNote } from '../components/YourPriceNote';
 import { useIndividualPrice } from '../context/IndividualPriceContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
@@ -42,7 +43,7 @@ const METHOD_NAME = { balance: 'Баланс', card: 'Карта', cash: 'Нал
 export default function CartPage() {
   const { cart, updateQuantity, removeFromCart, clearCart, fetchCart, loading: cartLoading } = useCart();
   const { user, loading: authLoading } = useAuth();
-  const { refresh: refreshIndividualPrices } = useIndividualPrice();
+  const { refresh: refreshIndividualPrices, getPriceExpiry } = useIndividualPrice();
   const navigate = useNavigate();
 
   const formatPrice = (price) => new Intl.NumberFormat('ru-RU').format(price);
@@ -542,9 +543,14 @@ export default function CartPage() {
                           <p className="text-xs text-teal-600 font-semibold" data-testid={`item-cart-discount-${item.product_id}`}>
                             <span className="line-through text-slate-400 font-normal">{formatPrice(item.price_before_cart_discount)}</span> → {formatPrice(item.price)} × {item.quantity}
                           </p>
+                        ) : item.individual_price != null && item.original_price > item.price ? (
+                          <p className="text-xs text-emerald-600 font-semibold" data-testid={`item-your-price-${item.product_id}`}>
+                            <span className="line-through text-slate-400 font-normal">{formatPrice(item.original_price)}</span> → {formatPrice(item.price)} × {item.quantity}
+                          </p>
                         ) : (
                           <p className="text-xs text-slate-400">{formatPrice(item.price)} × {item.quantity}</p>
                         )}
+                        {item.individual_price != null && <div className="mt-1"><YourPriceNote compact expiresAt={getPriceExpiry(item.product_id)} testid={`item-your-price-note-${item.product_id}`} /></div>}
                       </div>
                     </div>
                     <div className="flex items-center justify-between mt-3 pt-3 border-t border-slate-200/50">

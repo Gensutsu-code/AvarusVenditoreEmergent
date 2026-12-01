@@ -332,7 +332,8 @@ export default function AdminProductsPage({ embedded = false }) {
                       </div>
                     </div>
                     <div className="text-right hidden sm:block">
-                      <p className="text-sm font-bold text-slate-800">{fmt(p.price)} ₽</p>
+                      <p className="text-sm font-bold text-slate-800" data-testid={`bulk-retail-${p.id}`}><span className="text-[10px] font-normal text-slate-400 mr-1">розн.</span>{fmt(p.price)} ₽</p>
+                      <p className="text-xs font-bold text-indigo-600" data-testid={`bulk-wholesale-${p.id}`}><span className="text-[10px] font-normal text-slate-400 mr-1">опт</span>{p.wholesale_price > 0 ? `${fmt(p.wholesale_price)} ₽` : '—'}</p>
                       {(() => { const avail = p.in_stock !== undefined ? p.in_stock : p.stock > 0; return (
                         <p className={`text-xs ${avail ? 'text-emerald-600' : 'text-red-400'}`}>{avail ? `${p.stock} шт` : 'нет в наличии'}</p>
                       ); })()}

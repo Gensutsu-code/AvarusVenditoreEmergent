@@ -5,7 +5,7 @@ from typing import Optional
 from datetime import datetime, timezone
 import uuid
 
-from database import db, get_current_user
+from database import db, get_current_user, live_price_query, discount_price_expiry, client_product, is_wholesale
 from notify import notify_user, notify_admin
 
 router = APIRouter(tags=["discount-requests"])
@@ -141,7 +141,7 @@ async def create_discount_request(data: DiscountRequestCreate, user=Depends(get_
     from routes.features import fsettings
     mode = fsettings("price_requests")["photo_mode"]
     if mode == "required" and not (data.image_url or "").strip():
-        raise HTTPException(422, "Прикрепите фото для индивидуальной цены")
+        raise HTTPException(422, "Прикрепите фото для скидочной цены")
     if mode == "off" and data.image_url:
         raise HTTPException(422, "Фото для этой заявки отключено")
     product = await db.products.find_one({"id": data.product_id}, {"_id": 0})
@@ -166,7 +166,9 @@ async def create_discount_request(data: DiscountRequestCreate, user=Depends(get_
         "product_name": product.get("name", ""),
         "product_article": product.get("article", ""),
         "product_image_url": product.get("image_url"),
-        "current_price": product.get("price", 0),
+        "current_price": client_product(product, user).get("price", 0),
+        "retail_price": product.get("price", 0),
+        "client_status": "wholesale" if is_wholesale(user) else "retail",
         "message": data.message,
         "image_url": data.image_url,
         "status": "pending",
@@ -204,10 +206,7 @@ async def get_my_discount_requests(user=Depends(get_current_user)):
 @router.get("/individual-prices/my")
 async def get_my_individual_prices(user=Depends(get_current_user)):
     """Client gets their active individual prices"""
-    prices = await db.individual_prices.find(
-        {"user_id": user["id"], "active": True},
-        {"_id": 0}
-    ).to_list(100)
+    prices = await db.individual_prices.find(live_price_query(user_id=user["id"]), {"_id": 0}).to_list(100)
     return prices
 
 
@@ -250,6 +249,7 @@ async def approve_discount_request(
         {"$set": {
             "status": "approved",
             "individual_price": data.individual_price,
+            "price_expires_at": discount_price_expiry(),
             "admin_response": data.response_message,
             "updated_at": datetime.now(timezone.utc).isoformat()
         }}
@@ -269,6 +269,7 @@ async def approve_discount_request(
         "price": data.individual_price,
         "request_id": request_id,
         "active": True,
+        "expires_at": discount_price_expiry(),
         "created_at": datetime.now(timezone.utc).isoformat()
     }
     await db.individual_prices.insert_one(price_doc)
@@ -278,7 +279,7 @@ async def approve_discount_request(
         req["user_id"],
         "discount_approved",
         "Запрос на скидку одобрен",
-        data.response_message or f"Ваша индивидуальная цена на {req['product_name']}: {data.individual_price} ₽",
+        (data.response_message + " " if data.response_message else "") + f"Ваша цена на {req['product_name']}: {data.individual_price:,.0f} ₽".replace(",", " ") + ". Действует на один заказ в течение 48 часов.",
         "/catalog"
     )
 

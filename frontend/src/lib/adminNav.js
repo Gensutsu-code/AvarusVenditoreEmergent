@@ -52,7 +52,7 @@ export const ATTENTION_ITEMS = [
   ['orders','Новые заказы','/admin/orders?sub=orders&status=pending'],
   ['chats','Чаты без ответа','/admin/communications?sub=chats'],
   ['returns','Заявки на возврат','/admin/orders?sub=returns'],
-  ['price_requests','Запросы индивидуальной цены','/admin/communications?sub=discounts'],
+  ['price_requests','Запросы скидочной цены','/admin/communications?sub=discounts'],
   ['product_requests','Запросы товара','/admin/communications?sub=requests'],
   ['cart_discounts','Запросы скидки на корзину','/admin/communications?sub=discounts&kind=cart'],
   ['credit_requests','Заявки на отсрочку','/admin/crm?sub=credit'],

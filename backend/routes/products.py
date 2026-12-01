@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from datetime import datetime, timedelta, timezone
 import uuid
 
-from database import db, get_current_user, optional_store_user
+from database import db, get_current_user, optional_store_user, live_price_query
 from routes.action_logs import log_action
 from models import (
     ProductCreate, ProductUpdate, ProductResponse,
@@ -534,9 +534,10 @@ async def get_my_individual_prices(user=Depends(get_current_user)):
     if await db.partner_members.find_one({"_id":user["id"],"partner_enabled":True},{"_id":1}):
         return {"prices":{}}
     rows = await db.individual_prices.find(
-        {"user_id": user["id"], "active": True}, {"_id": 0, "product_id": 1, "price": 1}
+        live_price_query(user_id=user["id"]), {"_id": 0, "product_id": 1, "price": 1, "expires_at": 1}
     ).to_list(1000)
-    return {"prices": {r["product_id"]: r["price"] for r in rows}}
+    return {"prices": {r["product_id"]: r["price"] for r in rows},
+            "expires": {r["product_id"]: r["expires_at"] for r in rows}}
 
 
 

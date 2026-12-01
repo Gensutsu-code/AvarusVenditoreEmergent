@@ -10,6 +10,7 @@ import { Skeleton } from '../components/ui/skeleton';
 import { useAuth } from '../context/AuthContext';
 import { useFeatures } from '../context/FeaturesContext';
 import { useIndividualPrice } from '../context/IndividualPriceContext';
+import { YourPriceNote } from '../components/YourPriceNote';
 import { toast } from 'sonner';
 import { useNavigate } from 'react-router-dom';
 import { FavoritesButton } from '../components/FavoritesButton';
@@ -33,14 +34,13 @@ const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
 // Simple price display component
 const PriceDisplay = ({ price, individualPrice, formatPrice, productId }) => {
+  const { getPriceExpiry } = useIndividualPrice();
   if (individualPrice != null) {
     return (
       <div className="flex flex-col items-end">
         <span className="text-[10px] line-through text-slate-400" data-testid={productId ? `old-price-${productId}` : undefined}>{formatPrice(price)} ₽</span>
         <span className="text-sm font-bold text-emerald-600" data-testid={productId ? `individual-price-${productId}` : undefined}>{formatPrice(individualPrice)} ₽</span>
-        <span className="inline-flex items-center gap-1 text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1 py-0.5 rounded mt-0.5 whitespace-nowrap" data-testid={productId ? `individual-badge-${productId}` : undefined}>
-          <Handshake className="w-2.5 h-2.5" /> Ваша цена
-        </span>
+        <YourPriceNote compact expiresAt={getPriceExpiry(productId)} testid={productId ? `individual-badge-${productId}` : undefined} />
       </div>
     );
   }
@@ -62,6 +62,7 @@ const ProductCard = ({
   user,
   isAlternative = false
 }) => {
+  const { getPriceExpiry } = useIndividualPrice();
   const discount = computeDiscount(product);
   const isNewProduct = computeNewBadge(product);
   const untilFormatted = formatUntilDate(discount?.until);
@@ -238,9 +239,7 @@ const ProductCard = ({
             <div className="flex flex-col items-center" data-testid={`individual-price-block-${product.id}`}>
               <span className="text-xs font-semibold line-through text-slate-500 decoration-rose-400 decoration-2" data-testid={`old-price-${product.id}`}>{formatPrice(product.price)} ₽</span>
               <span className="text-sm font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-lg" data-testid={`individual-price-${product.id}`}>{formatPrice(individualPrice)} ₽</span>
-              <span className="inline-flex items-center gap-1 text-[9px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded mt-1 whitespace-nowrap" data-testid={`individual-badge-${product.id}`}>
-                <Handshake className="w-2.5 h-2.5" /> Ваша цена по договорённости
-              </span>
+              <YourPriceNote compact expiresAt={getPriceExpiry(product.id)} testid={`individual-badge-${product.id}`} />
             </div>
           ) : discount ? (
             <div className="flex flex-col items-center" data-testid={`price-with-discount-${product.id}`}>

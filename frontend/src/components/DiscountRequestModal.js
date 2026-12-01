@@ -85,7 +85,7 @@ export default function DiscountRequestModal({ open, onClose, product }) {
             <DialogTitle className="text-white text-base font-bold">Запросить скидку</DialogTitle>
           </DialogHeader>
           <p className="text-xs text-white/80 mt-1 leading-relaxed">
-            Если вы нашли товар дешевле чем у нас, мы можем предложить вам индивидуальную цену на любой товар!
+            Если вы нашли товар дешевле чем у нас, мы можем предложить вам скидочную цену на любой товар!
           </p>
         </div>
 

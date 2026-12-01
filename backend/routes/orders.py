@@ -13,7 +13,7 @@ from collections import defaultdict
 import uuid
 
 from database import db, get_current_user, client
-from database import manager_commission_percent
+from database import manager_commission_percent, live_price_query
 from models import CartItem, OrderCreate, OrderResponse, FavoriteItem
 from notify import notify_user, notify_admin
 from routes.telegram import send_telegram_order_notification
@@ -162,7 +162,7 @@ async def _build_cart(user):
     
     # Fetch active individual prices for this user
     ind_prices = await db.individual_prices.find(
-        {"user_id": user["id"], "active": True, "product_id": {"$in": product_ids}},
+        live_price_query(user_id=user["id"], product_id={"$in": product_ids}),
         {"_id": 0}
     ).to_list(len(product_ids))
     ind_prices_map = {ip["product_id"]: ip["price"] for ip in ind_prices}
@@ -359,7 +359,7 @@ async def _load_pricing_context(user, cart):
     product_ids = [item["product_id"] for item in cart["items"]]
     products = await db.products.find({"id": {"$in": product_ids}}, {"_id": 0}).to_list(1000)
     ind_prices = await db.individual_prices.find(
-        {"user_id": user["id"], "active": True, "product_id": {"$in": product_ids}}, {"_id": 0}
+        live_price_query(user_id=user["id"], product_id={"$in": product_ids}), {"_id": 0}
     ).to_list(1000)
     cd = await db.cart_discount_requests.find_one({"user_id": user["id"], "status": "approved"}, {"_id": 0})
     from database import client_products_map
@@ -430,7 +430,7 @@ async def _compute_order_pricing(data, user, cart, private_context=None):
     
     # Fetch active individual prices for this user
     ind_prices = await db.individual_prices.find(
-        {"user_id": user["id"], "active": True, "product_id": {"$in": product_ids}},
+        live_price_query(user_id=user["id"], product_id={"$in": product_ids}),
         {"_id": 0}
     ).to_list(len(product_ids))
     ind_prices_map = {ip["product_id"]: ip["price"] for ip in ind_prices}

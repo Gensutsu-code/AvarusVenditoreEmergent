@@ -7,7 +7,7 @@ from typing import Literal, Optional
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
 
-from database import db, get_current_user, hash_password, get_status_conditions, effective_conditions
+from database import db, get_current_user, hash_password, get_status_conditions, effective_conditions, live_price_query
 from notify import notify_admin, notify_user
 
 router = APIRouter(tags=["staff"])
@@ -713,7 +713,7 @@ SHOWCASE_SORT = {"name": ("name", 1), "price_asc": ("price", 1), "price_desc": (
 
 async def _pricing_of(client: dict):
     discount = effective_conditions(client, await get_status_conditions())["discount"] or 0
-    prices = {p["product_id"]: p["price"] async for p in db.individual_prices.find({"user_id": client["id"], "active": True}, {"_id": 0, "product_id": 1, "price": 1})}
+    prices = {p["product_id"]: p["price"] async for p in db.individual_prices.find(live_price_query(user_id=client["id"]), {"_id": 0, "product_id": 1, "price": 1})}
     return discount, prices
 
 

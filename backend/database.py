@@ -1,4 +1,5 @@
 from typing import Optional
+from datetime import datetime, timezone, timedelta
 """Database connection and shared dependencies"""
 from motor.motor_asyncio import AsyncIOMotorClient
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
@@ -76,6 +77,19 @@ async def get_status_conditions() -> dict:
     doc = await db.settings.find_one({"key": "status_conditions"}, {"_id": 0})
     saved = (doc or {}).get("value") or {}
     return {k: {**v, **(saved.get(k) or {})} for k, v in DEFAULT_STATUS_CONDITIONS.items()}
+
+
+DISCOUNT_PRICE_HOURS = 48
+
+
+def discount_price_expiry() -> str:
+    from datetime import timedelta
+    return (datetime.now(timezone.utc) + timedelta(hours=DISCOUNT_PRICE_HOURS)).isoformat()
+
+
+def live_price_query(**filters) -> dict:
+    """Approved discount price: valid for one order and only 48 hours after approval."""
+    return {**filters, "active": True, "expires_at": {"$gt": datetime.now(timezone.utc).isoformat()}}
 
 
 def is_wholesale(user) -> bool:

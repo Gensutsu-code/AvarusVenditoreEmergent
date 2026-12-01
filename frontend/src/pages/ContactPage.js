@@ -484,7 +484,7 @@ export default function ContactPage() {
                                 <StatusBadge status={r.status} />
                               </div>
                               {r.message && <p className="text-xs text-slate-500 italic mt-2 pl-1">«{r.message}»</p>}
-                              {r.individual_price && <p className="text-xs text-emerald-600 font-semibold mt-1.5 pl-1">Индивидуальная цена: {fmt(r.individual_price)} ₽</p>}
+                              {r.individual_price && <p className="text-xs text-emerald-600 font-semibold mt-1.5 pl-1">Скидочная цена: {fmt(r.individual_price)} ₽</p>}
                               {r.admin_response && <p className="text-xs text-slate-600 mt-1 pl-1"><span className="font-semibold">Ответ:</span> {r.admin_response}</p>}
                             </div>
                           ))}
@@ -523,8 +523,8 @@ export default function ContactPage() {
 
                     {/* Active individual prices */}
                     <section>
-                      <SectionHeader Icon={TrendingUp} color="bg-emerald-100 text-emerald-600" title="Действующие индивидуальные цены" count={indPrices.length} />
-                      {indPrices.length === 0 ? <Empty text="Нет индивидуальных цен" /> : (
+                      <SectionHeader Icon={TrendingUp} color="bg-emerald-100 text-emerald-600" title="Действующие скидочные цены" count={indPrices.length} />
+                      {indPrices.length === 0 ? <Empty text="Нет скидочных цен" /> : (
                         <div className="grid sm:grid-cols-2 gap-3">
                           {indPrices.map((p, i) => (
                             <div key={p.id || i} className="relative bg-gradient-to-br from-emerald-50 to-teal-50 rounded-2xl p-4 shadow-sm border border-emerald-100 flex items-center justify-between gap-3 overflow-hidden" data-testid={`history-price-${p.id || i}`}>

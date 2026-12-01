@@ -39,7 +39,7 @@ FEATURE_SETTINGS_KEY = "feature_settings"
 GARAGE_TYPES = ("truck", "trailer", "car", "special")
 SETTINGS_DEFAULTS = {
     "catalog_ui": {"show_popular": True, "show_new": True, "show_discounts": True, "search_min_chars": 2, "search_limit": 8},
-    "price_requests": {"photo_mode": "optional", "instructions": "Если вы нашли товар дешевле чем у нас, просто пришлите нам скриншот или накладную с артикулом и ценой товара. Мы рассмотрим ваш случай и сделаем для вас индивидуальную цену."},
+    "price_requests": {"photo_mode": "optional", "instructions": "Если вы нашли товар дешевле чем у нас, просто пришлите нам скриншот или накладную с артикулом и ценой товара. Мы рассмотрим ваш случай и сделаем для вас скидочную цену."},
     "cart_discounts": {"max_requested_percent": 90, "min_cart_total": 100000},
     "ai_assistant": {"example_queries": "Нужен топливный фильтр на DAF XF 105\nЧто есть из датчиков давления BOSCH?\nПодберите масляный фильтр, машина MAN TGA", "show_handoff": True, "show_add_to_cart": True},
     "admin_carts": {"editing_enabled": True},
