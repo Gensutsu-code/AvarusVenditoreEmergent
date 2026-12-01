@@ -12,7 +12,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from dotenv import load_dotenv
 from pathlib import Path
 from contextlib import asynccontextmanager
-from routes.warehouse import restore_order_stock, migrate_legacy_stock, migrate_regions, reconcile_all_stock
+from routes.warehouse import restore_order_stock, migrate_legacy_stock, migrate_regions, reconcile_all_stock, migrate_offer_prices
 from routes.balance import refund_cancelled_order
 import os
 from urllib.parse import urlparse
@@ -213,6 +213,8 @@ async def lifespan(app: FastAPI):
         migrated = await migrate_legacy_stock()
         if migrated:
             logger.info(f"Legacy stock migrated to warehouses for {migrated} products")
+        if await migrate_offer_prices():
+            logger.info("Card prices moved to warehouse variants")
         fixed = await reconcile_all_stock()
         if fixed:
             logger.info(f"Stock totals aligned with warehouses for {fixed} products")

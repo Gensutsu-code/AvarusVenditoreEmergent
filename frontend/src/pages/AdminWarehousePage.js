@@ -18,6 +18,7 @@ import { OrderWarehouseReserve } from '../components/admin/OrderConnections';
 import { useLive } from '../lib/live';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
+const DAY_KEYS = [['days_own_min', 1], ['days_own_max', 2], ['days_other_min', 3], ['days_other_max', 7]];
 const fmt = (p) => new Intl.NumberFormat('ru-RU').format(Math.round(p || 0));
 
 const DELIVERY_STATES = [
@@ -122,6 +123,7 @@ function WarehousePanel({ embedded, tab }) {
         phone: whForm.phone || '', hours: whForm.hours || '',
         lat, lng,
         is_public: whForm.is_public !== false,
+        ...Object.fromEntries(DAY_KEYS.map(([k, d]) => [k, whForm[k] === '' || whForm[k] == null ? d : Number(whForm[k])])),
       };
       if (whForm.id) await axios.put(`${API}/admin/warehouses/${whForm.id}`, payload);
       else await axios.post(`${API}/admin/warehouses`, payload);
@@ -217,7 +219,7 @@ function WarehousePanel({ embedded, tab }) {
   };
   const rcAddItem = (p) => {
     if (rcItems.some(i => i.product_id === p.id)) { toast.info('Товар уже добавлен'); return; }
-    setRcItems(prev => [...prev, { product_id: p.id, name: p.name, article: p.article, quantity: 1, purchase_price: p.purchase_price || 0, min_price: p.min_price ?? '' }]);
+    setRcItems(prev => [...prev, { product_id: p.id, name: p.name, article: p.article, quantity: 1, purchase_price: p.purchase_price || 0, min_price: p.min_price ?? '', price: p.price || '', wholesale_price: p.wholesale_price || '' }]);
     setRcSearch(''); setRcResults([]);
   };
   const rcUpdateItem = (idx, field, val) => setRcItems(prev => prev.map((it, i) => i === idx ? { ...it, [field]: val } : it));
@@ -227,11 +229,12 @@ function WarehousePanel({ embedded, tab }) {
     const valid = rcItems.filter(it => (Number(it.quantity) || 0) > 0);
     if (!rcWarehouse) { toast.error('Выберите склад приёмки'); return; }
     if (valid.length === 0) { toast.error('Добавьте товары с количеством > 0'); return; }
+    if (valid.some(it => !(Number(it.price) > 0))) { toast.error('Укажите розничную цену для каждой позиции'); return; }
     setSubmitting(true);
     try {
       await axios.post(`${API}/admin/warehouse/receipts`, {
         supplier: rcSupplier, comment: rcComment, date: `${rcDate}T12:00:00+00:00`, warehouse_id: rcWarehouse,
-        items: valid.map(it => ({ product_id: it.product_id, quantity: Number(it.quantity), purchase_price: it.purchase_price === '' ? null : Number(it.purchase_price), min_price: it.min_price === '' || it.min_price === null || it.min_price === undefined ? null : Number(it.min_price) })),
+        items: valid.map(it => ({ product_id: it.product_id, quantity: Number(it.quantity), purchase_price: it.purchase_price === '' ? null : Number(it.purchase_price), min_price: it.min_price === '' || it.min_price === null || it.min_price === undefined ? null : Number(it.min_price), price: Number(it.price), wholesale_price: it.wholesale_price === '' ? null : Number(it.wholesale_price) })),
       });
       toast.success('Приёмка оформлена');
       setShowReceiptForm(false);
@@ -601,7 +604,7 @@ function WarehousePanel({ embedded, tab }) {
               <>
                 {tab === 'warehouses' && <div className="flex items-center justify-between mb-4 gap-3 flex-wrap">
                   <p className="text-sm text-slate-500">Склады с привязкой к региону. Регион определяет срок доставки для клиента. Товар попадает на склад при приёмке.</p>
-                  <Button onClick={() => setWhForm({ name: '', region: '', address: '', phone: '', hours: '', lat: null, lng: null, is_public: true })} className="bg-teal-500 hover:bg-teal-600 text-white rounded-xl" data-testid="new-warehouse-btn"><Plus className="w-4 h-4 mr-1.5" />Добавить склад</Button>
+                  <Button onClick={() => setWhForm({ name: '', region: '', address: '', phone: '', hours: '', lat: null, lng: null, is_public: true, ...Object.fromEntries(DAY_KEYS) })} className="bg-teal-500 hover:bg-teal-600 text-white rounded-xl" data-testid="new-warehouse-btn"><Plus className="w-4 h-4 mr-1.5" />Добавить склад</Button>
                 </div>}
                 {tab === 'warehouses' && <RegionsPanel regions={regionsDir} reload={reloadRegions} />}
                 <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -615,10 +618,11 @@ function WarehousePanel({ embedded, tab }) {
                           <div className="min-w-0">
                             <p className="font-semibold text-slate-800 truncate">{w.name}</p>
                             <p className="text-xs text-teal-600 font-medium flex items-center gap-1"><MapPin className="w-3 h-3" />{w.region}</p>
+                            <p className="text-[11px] text-slate-500" data-testid={`wh-days-${w.id}`}>Доставка: свой регион {w.days_own_min ?? 1}–{w.days_own_max ?? 2} дн., другие {w.days_other_min ?? 3}–{w.days_other_max ?? 7} дн.</p>
                           </div>
                         </div>
                         <div className="flex gap-1 flex-shrink-0">
-                          <button onClick={() => setWhForm({ id: w.id, name: w.name, region: w.region, address: w.address || '', phone: w.phone || '', hours: w.hours || '', lat: w.lat ?? null, lng: w.lng ?? null, is_public: w.is_public !== false })} className="text-slate-400 hover:text-teal-600 p-1" aria-label={`Настроить склад ${w.name}`} data-testid={`wh-edit-${w.id}`}><Pencil className="w-4 h-4" /></button>
+                          <button onClick={() => setWhForm({ id: w.id, name: w.name, region: w.region, address: w.address || '', phone: w.phone || '', hours: w.hours || '', lat: w.lat ?? null, lng: w.lng ?? null, is_public: w.is_public !== false, ...Object.fromEntries(DAY_KEYS.map(([k, d]) => [k, w[k] ?? d])) })} className="text-slate-400 hover:text-teal-600 p-1" aria-label={`Настроить склад ${w.name}`} data-testid={`wh-edit-${w.id}`}><Pencil className="w-4 h-4" /></button>
                           {tab === 'warehouses' && <button onClick={() => deleteWarehouse(w.id)} className="text-slate-400 hover:text-rose-500 p-1" data-testid={`wh-delete-${w.id}`}><Trash2 className="w-4 h-4" /></button>}
                         </div>
                       </div>
@@ -682,12 +686,14 @@ function WarehousePanel({ embedded, tab }) {
                     ) : (
                       <div className="overflow-x-auto">
                         <table className="w-full text-sm">
-                          <thead className="text-slate-500 text-xs uppercase"><tr><th className="text-left py-2">Товар</th><th className="text-right py-2 w-24">Кол-во</th><th className="text-right py-2 w-32">Закуп. ₽</th><th className="text-right py-2 w-32">Мин. цена ₽</th><th className="text-right py-2 w-28">Сумма</th><th className="w-10" /></tr></thead>
+                          <thead className="text-slate-500 text-xs uppercase"><tr><th className="text-left py-2">Товар</th><th className="text-right py-2 w-24">Кол-во</th><th className="text-right py-2 w-32">Розница ₽</th><th className="text-right py-2 w-32">Опт ₽</th><th className="text-right py-2 w-32">Закуп. ₽</th><th className="text-right py-2 w-32">Мин. цена ₽</th><th className="text-right py-2 w-28">Сумма</th><th className="w-10" /></tr></thead>
                           <tbody>
                             {rcItems.map((it, idx) => (
                               <tr key={it.product_id} className="border-t border-slate-100" data-testid={`rc-item-${it.product_id}`}>
                                 <td className="py-2"><p className="font-medium text-slate-800">{it.name}</p><p className="text-xs text-slate-400">{it.article}</p></td>
                                 <td className="py-2 text-right"><Input type="number" min="1" value={it.quantity} onChange={(e) => rcUpdateItem(idx, 'quantity', e.target.value)} className="rounded-lg h-9 text-right" data-testid={`rc-qty-${it.product_id}`} /></td>
+                                <td className="py-2 text-right"><Input type="number" min="0" value={it.price} placeholder="обязательно" onChange={(e) => rcUpdateItem(idx, 'price', e.target.value)} className="rounded-lg h-9 text-right" data-testid={`rc-retail-${it.product_id}`} /></td>
+                                <td className="py-2 text-right"><Input type="number" min="0" value={it.wholesale_price} placeholder="как розница" onChange={(e) => rcUpdateItem(idx, 'wholesale_price', e.target.value)} className="rounded-lg h-9 text-right" data-testid={`rc-wholesale-${it.product_id}`} /></td>
                                 <td className="py-2 text-right"><Input type="number" min="0" value={it.purchase_price} onChange={(e) => rcUpdateItem(idx, 'purchase_price', e.target.value)} className="rounded-lg h-9 text-right" data-testid={`rc-price-${it.product_id}`} /></td>
                                 <td className="py-2 text-right"><Input type="number" min="0" value={it.min_price} placeholder={`${Math.round((Number(it.purchase_price) || 0) * 1.3)}`} onChange={(e) => rcUpdateItem(idx, 'min_price', e.target.value)} className="rounded-lg h-9 text-right" data-testid={`rc-minprice-${it.product_id}`} /></td>
                                 <td className="py-2 text-right font-medium text-slate-700 whitespace-nowrap">{fmt((Number(it.quantity) || 0) * (Number(it.purchase_price) || 0))} ₽</td>
@@ -967,6 +973,17 @@ function WarehousePanel({ embedded, tab }) {
               </select>
               {regionsDir.length === 0 && <p className="text-[11px] text-rose-500 mt-1">Сначала добавьте регион в «Справочник регионов» на вкладке «Склады».</p>}
             </div>
+            <div className="rounded-xl border border-teal-100 bg-teal-50/40 p-3" data-testid="wh-delivery-days">
+              <p className="text-xs font-semibold text-teal-800 mb-2">Срок доставки с этого склада, дней</p>
+              {[['own', 'Клиентам своего региона'], ['other', 'Клиентам других регионов']].map(([k, label]) => (
+                <div key={k} className="flex items-center gap-2 mb-1.5">
+                  <span className="text-xs text-slate-600 flex-1">{label}</span>
+                  <Input type="number" min="0" value={whForm?.[`days_${k}_min`] ?? ''} onChange={(e) => setWhForm({ ...whForm, [`days_${k}_min`]: e.target.value })} className="rounded-lg h-8 w-16 text-center" data-testid={`wh-days-${k}-min`} />
+                  <span className="text-slate-400">–</span>
+                  <Input type="number" min="0" value={whForm?.[`days_${k}_max`] ?? ''} onChange={(e) => setWhForm({ ...whForm, [`days_${k}_max`]: e.target.value })} className="rounded-lg h-8 w-16 text-center" data-testid={`wh-days-${k}-max`} />
+                </div>
+              ))}
+            </div>
             <div><label className="block text-xs font-medium text-slate-500 mb-1">Адрес (необязательно)</label><Input value={whForm?.address || ''} onChange={(e) => setWhForm({ ...whForm, address: e.target.value })} placeholder="ул. Ленина, 1" className="rounded-xl" data-testid="wh-address-input" /></div>
             <div className="grid grid-cols-2 gap-3">
               <div><label className="block text-xs font-medium text-slate-500 mb-1">Телефон</label><Input value={whForm?.phone || ''} onChange={(e) => setWhForm({ ...whForm, phone: e.target.value })} placeholder="+7 900 000-00-00" className="rounded-xl" data-testid="wh-phone-input" /></div>
@@ -1030,12 +1047,14 @@ function WarehousePanel({ embedded, tab }) {
             <div className="mt-2">
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead className="text-slate-500 text-xs uppercase"><tr><th className="text-left py-2">Товар</th><th className="text-right py-2">Кол-во</th><th className="text-right py-2">Закуп.</th><th className="text-right py-2">Сумма</th></tr></thead>
+                  <thead className="text-slate-500 text-xs uppercase"><tr><th className="text-left py-2">Товар</th><th className="text-right py-2">Кол-во</th><th className="text-right py-2">Розница</th><th className="text-right py-2">Опт</th><th className="text-right py-2">Закуп.</th><th className="text-right py-2">Сумма</th></tr></thead>
                   <tbody>
                     {(receiptDetail.items || []).map((it, i) => (
                       <tr key={i} className="border-t border-slate-100">
                         <td className="py-2"><p className="font-medium text-slate-800">{it.product_name}</p><p className="text-xs text-slate-400">{it.product_article} · {it.stock_before} → {it.stock_after}</p></td>
                         <td className="py-2 text-right text-slate-700">{it.quantity}</td>
+                        <td className="py-2 text-right text-slate-700 whitespace-nowrap">{it.price != null ? `${fmt(it.price)} ₽` : '—'}</td>
+                        <td className="py-2 text-right text-slate-500 whitespace-nowrap">{it.wholesale_price != null ? `${fmt(it.wholesale_price)} ₽` : '—'}</td>
                         <td className="py-2 text-right text-slate-500 whitespace-nowrap">{fmt(it.unit_cost)} ₽</td>
                         <td className="py-2 text-right font-medium text-slate-700 whitespace-nowrap">{fmt(it.line_cost)} ₽</td>
                       </tr>

@@ -93,7 +93,7 @@ class ProductCreate(BaseModel):
     article: str
     manufacturer: Optional[str] = None
     category_id: Optional[str] = None
-    price: float
+    price: float = 0
     description: Optional[str] = None
     image_url: Optional[str] = None
     images: Optional[List[str]] = None
@@ -173,6 +173,11 @@ class ProductResponse(BaseModel):
     cross_articles: Optional[str] = None
     stock: int
     stock_regions: Optional[List[str]] = []
+    offers: Optional[list] = None
+    delivery: Optional[dict] = None
+    warehouse_id: Optional[str] = None
+    warehouse_name: Optional[str] = None
+    warehouse_region: Optional[str] = None
     delivery_days: int = 3
     warehouse: Optional[str] = None
     is_original: Optional[bool] = False
@@ -228,6 +233,7 @@ class CategoryReorder(BaseModel):
 class CartItem(BaseModel):
     product_id: str
     quantity: int = Field(gt=0, le=100000)
+    warehouse_id: Optional[str] = None
 
 class CartItemResponse(BaseModel):
     total: Optional[float] = None

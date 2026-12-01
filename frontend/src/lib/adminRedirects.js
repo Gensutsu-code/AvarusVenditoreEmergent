@@ -6,7 +6,7 @@ const oldPages = {
   '/admin/notifications': '/admin/communications?sub=notifications', '/admin/credit': '/admin/crm?sub=credit',
 };
 const oldTabs = {
-  overview: '/admin?sub=attention', stats: '/admin?sub=analytics', orders: '/admin/orders',
+  overview: '/admin?sub=attention', stats: '/admin?sub=overview&view=sales', orders: '/admin/orders',
   chat: '/admin/communications?sub=chats', users: '/admin/crm', crm: '/admin/crm',
   products: '/admin?sub=catalog', warehouse: '/admin/warehouse', bonus: '/admin?sub=loyalty',
   payments: '/admin?sub=payments', discounts: '/admin?sub=payments', promotions: '/admin?sub=discounts',

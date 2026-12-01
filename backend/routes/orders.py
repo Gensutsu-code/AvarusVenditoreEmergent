@@ -14,6 +14,7 @@ import uuid
 
 from database import db, get_current_user, client
 from database import manager_commission_percent, live_price_query
+from offers import line_products, line_key, load_offers, pick
 from models import CartItem, OrderCreate, OrderResponse, FavoriteItem
 from notify import notify_user, notify_admin
 from routes.telegram import send_telegram_order_notification
@@ -158,7 +159,7 @@ async def _build_cart(user):
     
     products = await db.products.find({"id": {"$in": product_ids}}, {"_id": 0}).to_list(len(product_ids))
     from database import client_products_map
-    products_map = client_products_map(products, user)
+    products_map = await line_products(cart.get("items", []), client_products_map(products, user), user)
     
     # Fetch active individual prices for this user
     ind_prices = await db.individual_prices.find(
@@ -180,7 +181,7 @@ async def _build_cart(user):
 
     items_with_details = []
     for item in cart.get("items", []):
-        product = products_map.get(item["product_id"])
+        product = products_map.get(line_key(item))
         if product:
             ind_price = ind_prices_map.get(item["product_id"])
             base_price = ind_price if ind_price is not None else product["price"]
@@ -197,6 +198,10 @@ async def _build_cart(user):
                 final_unit_price = round(floor, 2)
             items_with_details.append({
                 "product_id": item["product_id"],
+                "warehouse_id": product.get("warehouse_id"),
+                "warehouse_name": product.get("warehouse_name"),
+                "delivery": product.get("delivery"),
+                "stock": product.get("stock"),
                 "name": product["name"],
                 "article": product["article"],
                 "manufacturer": product.get("manufacturer"),
@@ -234,13 +239,18 @@ async def _build_cart(user):
 @router.post("/cart/add")
 async def add_to_cart(item: CartItem, user=Depends(get_current_user)):
     cart = await db.carts.find_one({"user_id": user["id"]})
-    in_cart = next((i["quantity"] for i in (cart or {}).get("items", []) if i["product_id"] == item.product_id), 0)
-    await ensure_available([{"product_id": item.product_id, "quantity": in_cart + item.quantity}])
+    if not item.warehouse_id:
+        # no variant chosen: the warehouse closest to the client
+        main = pick((await load_offers([item.product_id])).get(item.product_id), user.get("region"))
+        item.warehouse_id = main["warehouse_id"] if main else None
+    same = lambda i: i["product_id"] == item.product_id and (i.get("warehouse_id") or None) == item.warehouse_id  # noqa: E731
+    in_cart = next((i["quantity"] for i in (cart or {}).get("items", []) if same(i)), 0)
+    await ensure_available([{"product_id": item.product_id, "warehouse_id": item.warehouse_id, "quantity": in_cart + item.quantity}])
     if not cart:
         await db.carts.insert_one({"user_id": user["id"], "items": [item.model_dump()]})
     else:
         items = cart.get("items", [])
-        existing = next((i for i in items if i["product_id"] == item.product_id), None)
+        existing = next((i for i in items if same(i)), None)
         if existing:
             existing["quantity"] += item.quantity
         else:
@@ -257,7 +267,7 @@ async def update_cart_item(item: CartItem, user=Depends(get_current_user)):
     if cart:
         items = cart.get("items", [])
         for i in items:
-            if i["product_id"] == item.product_id:
+            if i["product_id"] == item.product_id and (not item.warehouse_id or i.get("warehouse_id") == item.warehouse_id):
                 i["quantity"] = item.quantity
                 break
         await db.carts.update_one({"user_id": user["id"]}, {"$set": {"items": items}})
@@ -265,10 +275,11 @@ async def update_cart_item(item: CartItem, user=Depends(get_current_user)):
 
 
 @router.delete("/cart/{product_id}")
-async def remove_from_cart(product_id: str, user=Depends(get_current_user)):
+async def remove_from_cart(product_id: str, warehouse_id: Optional[str] = None, user=Depends(get_current_user)):
+    match = {"product_id": product_id, **({"warehouse_id": warehouse_id} if warehouse_id else {})}
     await db.carts.update_one(
         {"user_id": user["id"]},
-        {"$pull": {"items": {"product_id": product_id}}}
+        {"$pull": {"items": match}}
     )
     return {"message": "Removed from cart"}
 
@@ -293,7 +304,7 @@ def _price_cart_lines(cart, products_map, ind_prices_map, cart_discount_pct, pay
     price_multiplier = 1 + (payment_adjustment / 100) if payment_adjustment != 0 else 1
     
     for cart_item in cart["items"]:
-        product = products_map.get(cart_item["product_id"])
+        product = products_map.get(line_key(cart_item)) or products_map.get(cart_item["product_id"])
         if product:
             original_price = product["price"]
             
@@ -331,6 +342,9 @@ def _price_cart_lines(cart, products_map, ind_prices_map, cart_discount_pct, pay
             
             item_data = {
                 "product_id": cart_item["product_id"],
+                "warehouse_id": product.get("warehouse_id"),
+                "warehouse_name": product.get("warehouse_name"),
+                "delivery": product.get("delivery"),
                 "name": product["name"],
                 "article": product["article"],
                 "manufacturer": product.get("manufacturer"),
@@ -363,14 +377,15 @@ async def _load_pricing_context(user, cart):
     ).to_list(1000)
     cd = await db.cart_discount_requests.find_one({"user_id": user["id"], "status": "approved"}, {"_id": 0})
     from database import client_products_map
-    return client_products_map(products, user), {ip["product_id"]: ip["price"] for ip in ind_prices}, cd
+    products_map = await line_products(cart["items"], client_products_map(products, user), user)
+    return products_map, {ip["product_id"]: ip["price"] for ip in ind_prices}, cd
 
 
 def grouped_cart(cart_items):
     totals = defaultdict(int)
     for item in cart_items:
-        totals[item["product_id"]] += item["quantity"]
-    return {"items": [{"product_id": pid, "quantity": qty} for pid, qty in totals.items()]}
+        totals[(item["product_id"], item.get("warehouse_id") or None)] += item["quantity"]
+    return {"items": [{"product_id": pid, "warehouse_id": wh, "quantity": qty} for (pid, wh), qty in totals.items()]}
 
 
 async def partner_base_lines(user, cart_items, payment_method="cash"):
@@ -426,7 +441,7 @@ async def _compute_order_pricing(data, user, cart, private_context=None):
     product_ids = [item["product_id"] for item in cart["items"]]
     products = await db.products.find({"id": {"$in": product_ids}}, {"_id": 0}).to_list(len(product_ids))
     from database import client_products_map
-    products_map = client_products_map(products, user)
+    products_map = await line_products(cart["items"], client_products_map(products, user), user)
     
     # Fetch active individual prices for this user
     ind_prices = await db.individual_prices.find(
@@ -654,7 +669,7 @@ async def _reserve_cart_stock(cart_items, region: str) -> list:
     strict = await stock_sync_enabled()
     reserved = []
     for it in cart_items:
-        allocations = await allocate_stock(it["product_id"], it["quantity"], region)
+        allocations = await allocate_stock(it["product_id"], it["quantity"], region, it.get("warehouse_id"))
         if allocations is None and strict:
             await _release_cart_stock(cart_items, reserved)
             raise HTTPException(status_code=400, detail="Товар только что закончился на складе. Обновите корзину и попробуйте снова.")
@@ -1062,7 +1077,7 @@ async def _create_order(data, user, cart, private_context=None, clear_cart_after
     await after_purchase(send_telegram_order_notification, order, user)
     
     # Price map for COGS/profit report (revenue per product line)
-    order_price_map = {it.get("product_id"): it.get("price", 0) for it in items}
+    order_price_map = {line_key(it): it.get("price", 0) for it in items}
     order_region = user.get("region", "") or ""
     order_allocations = []  # [{product_id, allocations:[{warehouse_id, quantity}]}]
     for cart_item, allocations in zip(cart["items"], reserved):
@@ -1075,8 +1090,8 @@ async def _create_order(data, user, cart, private_context=None, clear_cart_after
         stock_before = (prod.get("stock", 0) or 0) + (cart_item["quantity"] if allocations is not None else 0)
         if allocations is not None:
             order_allocations.append({"product_id": cart_item["product_id"], "allocations": allocations})
-            unit_cost = prod.get("purchase_price", 0) or 0
-            unit_price = order_price_map.get(cart_item["product_id"], 0) or 0
+            unit_cost = (products_map.get(line_key(cart_item)) or prod).get("purchase_price", 0) or 0
+            unit_price = order_price_map.get(line_key(cart_item), 0) or 0
             stock_after = stock_before - cart_item["quantity"]
             await db.stock_movements.insert_one({
                 "id": str(uuid.uuid4()),

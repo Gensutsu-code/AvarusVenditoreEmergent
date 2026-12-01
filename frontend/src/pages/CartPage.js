@@ -10,9 +10,10 @@ import { Input } from '../components/ui/input';
 import { Label } from '../components/ui/label';
 import { Textarea } from '../components/ui/textarea';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '../components/ui/dialog';
-import { useCart } from '../context/CartContext';
+import { useCart, lineKey } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { YourPriceNote } from '../components/YourPriceNote';
+import { DeliveryInfo } from '../components/WarehouseOffers';
 import { useIndividualPrice } from '../context/IndividualPriceContext';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
@@ -523,7 +524,7 @@ export default function CartPage() {
             <div className="space-y-4">
               <AnimatePresence mode="popLayout">
                 {cart.items.map((item, index) => (
-                  <motion.div key={item.product_id} layout initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -100 }} transition={{ duration: 0.3, delay: index * 0.04 }} className="glass-card p-4 group" data-testid={`cart-item-${item.product_id}`}>
+                  <motion.div key={lineKey(item)} layout initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -100 }} transition={{ duration: 0.3, delay: index * 0.04 }} className="glass-card p-4 group" data-testid={`cart-item-${item.product_id}`}>
                     <div className="flex items-center gap-4">
                       <Link to={`/product/${item.product_id}`} className="flex-shrink-0">
                         <div className="w-20 h-20 bg-slate-100 rounded-xl overflow-hidden">
@@ -535,7 +536,7 @@ export default function CartPage() {
                           <h3 className="font-semibold text-slate-800 line-clamp-2 mb-1">{item.name}</h3>
                         </Link>
                         <p className="text-xs font-mono text-slate-500">{item.article}</p>
-                        <div className="mt-1.5"><DeliveryBadge stockRegions={item.stock_regions} productId={`cart-${item.product_id}`} /></div>
+                        <div className="mt-1.5">{item.delivery ? <DeliveryInfo delivery={item.delivery} warehouseName={item.warehouse_name} testid={`cart-delivery-${lineKey(item)}`} /> : <DeliveryBadge stockRegions={item.stock_regions} productId={`cart-${item.product_id}`} />}</div>
                       </div>
                       <div className="text-right">
                         <p className={`font-bold text-lg ${item.individual_price != null ? 'text-emerald-600' : item.promo_active ? 'text-rose-600' : item.cart_discount_percent > 0 ? 'text-teal-600' : 'text-teal-600'}`}>{formatPrice(item.price * item.quantity)} <span className="text-sm text-slate-400">₽</span></p>
@@ -555,11 +556,11 @@ export default function CartPage() {
                     </div>
                     <div className="flex items-center justify-between mt-3 pt-3 border-t border-slate-200/50">
                       <div className="flex items-center bg-white/50 rounded-xl overflow-hidden border border-slate-200">
-                        <motion.button type="button" whileTap={{ scale: 0.9 }} onClick={() => updateQuantity(item.product_id, item.quantity - 1)} className="p-2 hover:bg-slate-100 text-slate-500" data-testid={`decrease-qty-${item.product_id}`}><Minus className="w-4 h-4" /></motion.button>
-                        <input type="number" min="1" value={item.quantity} onChange={(e) => updateQuantity(item.product_id, parseInt(e.target.value) || 1)} className="w-12 text-center font-bold text-slate-800 bg-transparent border-0 focus:outline-none focus:ring-0 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" data-testid={`qty-input-${item.product_id}`} />
-                        <motion.button type="button" whileTap={{ scale: 0.9 }} onClick={() => updateQuantity(item.product_id, item.quantity + 1)} className="p-2 hover:bg-slate-100 text-slate-500" data-testid={`increase-qty-${item.product_id}`}><Plus className="w-4 h-4" /></motion.button>
+                        <motion.button type="button" whileTap={{ scale: 0.9 }} onClick={() => updateQuantity(lineKey(item), item.quantity - 1)} className="p-2 hover:bg-slate-100 text-slate-500" data-testid={`decrease-qty-${item.product_id}`}><Minus className="w-4 h-4" /></motion.button>
+                        <input type="number" min="1" value={item.quantity} onChange={(e) => updateQuantity(lineKey(item), parseInt(e.target.value) || 1)} className="w-12 text-center font-bold text-slate-800 bg-transparent border-0 focus:outline-none focus:ring-0 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" data-testid={`qty-input-${item.product_id}`} />
+                        <motion.button type="button" whileTap={{ scale: 0.9 }} onClick={() => updateQuantity(lineKey(item), item.quantity + 1)} className="p-2 hover:bg-slate-100 text-slate-500" data-testid={`increase-qty-${item.product_id}`}><Plus className="w-4 h-4" /></motion.button>
                       </div>
-                      <motion.button type="button" whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={() => removeFromCart(item.product_id)} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all" data-testid={`remove-item-${item.product_id}`}><Trash2 className="w-5 h-5" /></motion.button>
+                      <motion.button type="button" whileHover={{ scale: 1.1 }} whileTap={{ scale: 0.9 }} onClick={() => removeFromCart(lineKey(item))} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all" data-testid={`remove-item-${item.product_id}`}><Trash2 className="w-5 h-5" /></motion.button>
                     </div>
                     {(() => {
                       const up = getCartUpsell(item);
@@ -570,7 +571,7 @@ export default function CartPage() {
                             <TrendingUp className="w-4 h-4 text-rose-500 flex-shrink-0" />
                             Добавьте ещё <span className="font-bold text-rose-600">{up.need} шт.</span> → скидка <span className="font-bold text-rose-600">{up.type === 'percent' ? `−${up.percent}%` : `−${formatPrice(up.value)} ₽`}</span>
                           </p>
-                          <button type="button" onClick={() => updateQuantity(item.product_id, up.minQty)} className="text-xs font-semibold text-rose-600 hover:text-rose-700 underline underline-offset-2 whitespace-nowrap" data-testid={`upsell-apply-${item.product_id}`}>Добавить {up.need} шт.</button>
+                          <button type="button" onClick={() => updateQuantity(lineKey(item), up.minQty)} className="text-xs font-semibold text-rose-600 hover:text-rose-700 underline underline-offset-2 whitespace-nowrap" data-testid={`upsell-apply-${item.product_id}`}>Добавить {up.need} шт.</button>
                         </div>
                       );
                     })()}

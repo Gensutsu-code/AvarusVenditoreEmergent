@@ -121,15 +121,18 @@ async def log_movement(product_id: str, mtype: str, quantity: int, stock_before:
 
 async def recompute_product_stock(product_id: str):
     """product.stock = sum of per-warehouse quantities; product.stock_regions = regions with qty>0."""
-    levels = await db.stock_levels.find({"product_id": product_id}, {"_id": 0, "warehouse_id": 1, "quantity": 1}).to_list(2000)
+    levels = await db.stock_levels.find({"product_id": product_id}, {"_id": 0}).to_list(2000)
     total = sum(int(l.get("quantity", 0) or 0) for l in levels)
+    # card-level prices mirror the cheapest warehouse in stock (sorting, filters, reports)
+    priced = sorted((l for l in levels if (l.get("quantity") or 0) > 0 and l.get("price") is not None), key=lambda l: float(l["price"]))
+    price_set = {f: priced[0].get(f) for f in ("price", "wholesale_price", "purchase_price", "min_price") if priced[0].get(f) is not None} if priced else {}
     wh_ids = [l["warehouse_id"] for l in levels if (l.get("quantity", 0) or 0) > 0]
     regions: List[str] = []
     if wh_ids:
         whs = await db.warehouses.find({"id": {"$in": wh_ids}}, {"_id": 0, "id": 1, "region": 1}).to_list(2000)
         regions = sorted({(w.get("region") or "").strip() for w in whs if (w.get("region") or "").strip()})
     before = await db.products.find_one({"id": product_id}, {"_id": 0, "price": 1, "stock": 1, "name": 1, "min_stock": 1})
-    await db.products.update_one({"id": product_id}, {"$set": {"stock": total, "stock_regions": regions}})
+    await db.products.update_one({"id": product_id}, {"$set": {"stock": total, "stock_regions": regions, **price_set}})
     if before and (before.get("stock") or 0) <= 0 < total:
         from notify import notify_favorites_change
         await notify_favorites_change(product_id, before, {**before, "stock": total})
@@ -155,9 +158,13 @@ async def warehouse_qty(product_id: str, warehouse_id: str) -> int:
     return int((lvl or {}).get("quantity", 0) or 0)
 
 
-async def allocate_stock(product_id: str, qty: int, region: Optional[str] = None):
-    """Decrement qty from stock_levels, preferring the client's region. Returns allocations list or None if insufficient."""
-    levels = await db.stock_levels.find({"product_id": product_id, "quantity": {"$gt": 0}}, {"_id": 0, "warehouse_id": 1, "quantity": 1}).to_list(2000)
+async def allocate_stock(product_id: str, qty: int, region: Optional[str] = None, warehouse_id: Optional[str] = None):
+    """Decrement qty from stock_levels, preferring the client's region. Returns allocations list or None if insufficient.
+    With warehouse_id the goods come only from that warehouse (its price was quoted to the client)."""
+    q = {"product_id": product_id, "quantity": {"$gt": 0}}
+    if warehouse_id:
+        q["warehouse_id"] = warehouse_id
+    levels = await db.stock_levels.find(q, {"_id": 0, "warehouse_id": 1, "quantity": 1}).to_list(2000)
     if sum(int(l["quantity"]) for l in levels) < qty:
         return None
     wh_ids = [l["warehouse_id"] for l in levels]
@@ -194,6 +201,8 @@ async def ensure_available(items):
         if not p:
             continue
         have = max(0, int(p.get("stock", 0) or 0))
+        if item.get("warehouse_id"):
+            have = await warehouse_qty(item["product_id"], item["warehouse_id"])
         if item["quantity"] > have:
             detail = f"«{p.get('name', '')}»: в наличии только {have} шт." if have else f"«{p.get('name', '')}»: нет в наличии"
             raise HTTPException(status_code=400, detail=detail)
@@ -360,6 +369,10 @@ async def migrate_legacy_stock():
 class WarehouseIn(BaseModel):
     name: str
     region: str
+    days_own_min: Optional[int] = 1
+    days_own_max: Optional[int] = 2
+    days_other_min: Optional[int] = 3
+    days_other_max: Optional[int] = 7
     address: Optional[str] = ""
     phone: Optional[str] = ""
     hours: Optional[str] = ""
@@ -389,7 +402,24 @@ async def _wh_fields(data: WarehouseIn):
         "hours": (data.hours or "").strip()[:120],
         "lat": data.lat, "lng": data.lng,
         "is_public": data.is_public is not False,
+        **{k: max(0, min(365, int(getattr(data, k) or 0))) for k in ("days_own_min", "days_own_max", "days_other_min", "days_other_max")},
     }
+
+
+async def migrate_offer_prices():
+    """Idempotent: card prices move to the warehouse where the goods lie; stock is not changed."""
+    fields = {"_id": 0, "id": 1, "price": 1, "wholesale_price": 1, "purchase_price": 1, "min_price": 1}
+    wh_id = None
+    moved = 0
+    async for p in db.products.find({}, fields):
+        prices = {f: p.get(f) for f in ("price", "wholesale_price", "purchase_price", "min_price") if p.get(f) is not None}
+        res = await db.stock_levels.update_many({"product_id": p["id"], "price": {"$exists": False}}, {"$set": prices})
+        moved += res.modified_count
+        if prices.get("price") and not await db.stock_levels.find_one({"product_id": p["id"]}, {"_id": 1}):
+            wh_id = wh_id or await default_warehouse_id()
+            await db.stock_levels.insert_one({"id": str(uuid.uuid4()), "product_id": p["id"], "warehouse_id": wh_id, "quantity": 0, **prices})
+            moved += 1
+    return moved
 
 
 async def migrate_regions():
@@ -1066,7 +1096,14 @@ async def create_receipt(data: ReceiptCreate, user=Depends(get_current_user)):
         pp = it.get("purchase_price")
         if not pid or qty <= 0:
             continue
-        parsed.append({"product_id": pid, "quantity": qty, "purchase_price": pp, "min_price": it.get("min_price")})
+        def num(key):
+            v = it.get(key)
+            return round(float(v), 2) if v not in (None, "") and float(v) >= 0 else None
+        price = num("price")
+        if price is None or price <= 0:
+            raise HTTPException(status_code=400, detail="Укажите розничную цену для каждой позиции приёмки")
+        parsed.append({"product_id": pid, "quantity": qty, "purchase_price": pp, "min_price": it.get("min_price"),
+                       "price": price, "wholesale_price": num("wholesale_price") or None})
     if not parsed:
         raise HTTPException(status_code=400, detail="Нет корректных позиций (количество должно быть > 0)")
 
@@ -1098,8 +1135,11 @@ async def create_receipt(data: ReceiptCreate, user=Depends(get_current_user)):
             prod_set["min_price"] = round(float(it["min_price"]), 2)
         elif not (product.get("min_price") or 0) and unit_cost:
             prod_set["min_price"] = round(unit_cost * 1.3, 2)
-        if prod_set:
-            await db.products.update_one({"id": it["product_id"]}, {"$set": prod_set})
+        # prices of this warehouse's variant (one card, a price per warehouse)
+        level_set = {"price": it["price"], "wholesale_price": it["wholesale_price"], "purchase_price": unit_cost,
+                     "min_price": prod_set.get("min_price", product.get("min_price"))}
+        await db.stock_levels.update_one({"product_id": it["product_id"], "warehouse_id": data.warehouse_id},
+                                         {"$set": level_set, "$setOnInsert": {"id": str(uuid.uuid4()), "quantity": 0}}, upsert=True)
         await add_stock(it["product_id"], data.warehouse_id, it["quantity"])
         line_cost = round(it["quantity"] * unit_cost, 2)
         total_cost += line_cost
@@ -1111,6 +1151,9 @@ async def create_receipt(data: ReceiptCreate, user=Depends(get_current_user)):
             "quantity": it["quantity"],
             "unit_cost": unit_cost,
             "line_cost": line_cost,
+            "price": it["price"],
+            "wholesale_price": it["wholesale_price"],
+            "min_price": level_set["min_price"],
             "stock_before": stock_before,
             "stock_after": stock_before + it["quantity"],
         })
@@ -1158,6 +1201,19 @@ async def create_receipt(data: ReceiptCreate, user=Depends(get_current_user)):
     await db.stock_receipts.insert_one(receipt)
     receipt.pop("_id", None)
     return receipt
+
+
+@router.get("/admin/products/{product_id}/offers")
+async def product_offers(product_id: str, user=Depends(get_current_user)):
+    """Admin card: price and stock of the product on every warehouse (set at goods receipt)."""
+    await _ensure_admin(user)
+    from offers import load_offers, delivery
+    rows = (await load_offers([product_id], in_stock_only=False)).get(product_id, [])
+    return [{"warehouse_id": o["warehouse_id"], "warehouse_name": o["warehouse"].get("name", ""), "region": o["warehouse"].get("region", ""),
+             "quantity": int(o.get("quantity") or 0), "price": o.get("price"), "wholesale_price": o.get("wholesale_price"),
+             "purchase_price": o.get("purchase_price"), "min_price": o.get("min_price"),
+             "delivery_own": delivery(o["warehouse"], o["warehouse"].get("region")), "delivery_other": delivery(o["warehouse"], None)}
+            for o in sorted(rows, key=lambda o: -int(o.get("quantity") or 0))]
 
 
 @router.get("/admin/warehouse/receipts")

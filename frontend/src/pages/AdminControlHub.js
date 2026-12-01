@@ -38,12 +38,12 @@ function ViewLinks({ label, items, selected, base }) {
 function ControlContent({ sub, view, detail, isDark }) {
   const section = (name, props = {}) => <AdminPage key={name} section={name} {...props} />;
   switch (sub) {
-    case 'analytics':
+    case 'overview':
       if (view === 'unmet') return <SearchDemandReport />;
       if (view === 'staff') return <StaffAnalytics />;
       if (view === 'clients') return section('crm', { crmView: 'analytics' });
-      if (view === 'warehouse') return <AdminWarehousePage sub="analytics" />;
-      return <div className="space-y-4"><AdminDashboard />{section('stats')}</div>;
+      if (view === 'sales') return <div className="space-y-4"><AdminDashboard />{section('stats')}</div>;
+      return <AttentionBlock />;
     case 'catalog':
       if (view === 'import') return <ImportTab isDark={isDark} />;
       if (view === 'bulk') return <AdminProductsPage embedded />;
@@ -68,8 +68,10 @@ function ControlContent({ sub, view, detail, isDark }) {
   }
 }
 
-export default function AdminControlHub({ sub = 'overview' }) {
+export default function AdminControlHub({ sub: rawSub = 'overview' }) {
   const [params] = useSearchParams();
+  // «Аналитика» moved: its reports live in «Обзор», «Склад и финансы» in the warehouse section
+  const sub = rawSub === 'analytics' ? 'overview' : rawSub;
   const { isDark } = useTheme();
   const { isEnabled } = useFeatures();
   const available = (ADMIN_CONTROL_VIEWS[sub] || []).filter(([, , feature]) => !feature || isEnabled(feature));
@@ -78,6 +80,7 @@ export default function AdminControlHub({ sub = 'overview' }) {
   const details = sub === 'terms' ? termsDetails[view]?.filter(([, , feature]) => !feature || isEnabled(feature)) : undefined;
   const detail = details?.find(([key]) => key === params.get('detail'))?.[0] || details?.[0][0];
   const base = '/admin?sub=' + sub + '&view=';
+  if (rawSub === 'analytics' && params.get('view') === 'warehouse') return <AdminWarehousePage sub="analytics" />;
   return (
     <div className="min-w-0 space-y-4" data-testid={'control-' + sub}>
       {available.length > 0 && <ViewLinks label="Подразделы панели управления" items={available} selected={view} base={base} />}

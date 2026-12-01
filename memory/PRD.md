@@ -470,3 +470,9 @@ Owner reported the admin panel was very slow to load. Root cause: `GET /api/admi
 - products.wholesale_price; wholesale clients (customer_status=wholesale) pay it (retail if empty), no status/individual % discount or promo; payment-method adjustment and product discount requests still apply. Helpers in database.py: client_product, client_products_map, is_wholesale.
 - Cart discount request only when goods total >= feature setting cart_discounts.min_cart_total (100000); button disabled with tooltip.
 - "Индивидуальная цена" renamed "скидочная цена". individual_prices.expires_at = approval+48h (live_price_query), one order only; requests show status used/expired via _with_price_state.
+
+## 2026-12 Warehouse variants (offers)
+- stock_levels rows carry price/wholesale_price/purchase_price/min_price set at receipts (POST /admin/warehouse/receipts requires price). Warehouses have days_own_min/max, days_other_min/max.
+- backend/offers.py: with_offers (main card = nearest warehouse to user.region, others in product.offers), line_products (cart line key pid@warehouse_id). Cart items carry warehouse_id; allocate_stock takes from that warehouse only.
+- Admin product card: prices/stock removed, read-only ProductOffersPanel + AiCrossArticles (POST /admin/ai/cross-articles).
+- Analytics tab removed: reports in Обзор (overview views), Склад и финансы in /admin/warehouse?sub=analytics.

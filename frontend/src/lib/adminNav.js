@@ -13,6 +13,7 @@ export const ADMIN_GROUPS = [
   panel('/admin/warehouse', 'Склад', Warehouse, [
     ['stock', 'Остатки'], ['receipts', 'Приёмки'], ['moves', 'Перемещения и списания'],
     ['inventory', 'Инвентаризация'], ['history', 'История движений'], ['warehouses', 'Склады и регионы'],
+    ['analytics', 'Склад и финансы'],
   ]),
   panel('/admin/crm', 'CRM', Users, [
     ['clients', 'Клиенты'], ['conditions', 'Настройки клиентов'], ['carts', 'Корзины клиентов', 'admin_carts'],
@@ -23,13 +24,13 @@ export const ADMIN_GROUPS = [
     ['requests', 'Товары под заказ', 'product_requests'], ['mail', 'Рассылки'], ['channels', 'Каналы и автоуведомления'],
   ]),
   panel('/admin', 'Панель управления', LayoutGrid, [
-    ['overview', 'Обзор'], ['analytics', 'Аналитика'], ['catalog', 'Каталог и цены'],
+    ['overview', 'Обзор'], ['catalog', 'Каталог и цены'],
     ['terms', 'Оплата и условия'], ['content', 'Контент'], ['loyalty', 'Программы лояльности'], ['administration', 'Администрирование'],
   ]),
 ];
 export const ADMIN_PINNED = ADMIN_GROUPS;
 export const ADMIN_CONTROL_VIEWS = {
-  analytics: [['sales', 'Продажи и товары'], ['clients', 'Клиенты'], ['warehouse', 'Склад и финансы'], ['staff', 'Менеджеры', 'managers'], ['unmet', 'Что искали и не нашли']],
+  overview: [['attention', 'Требует внимания'], ['sales', 'Продажи и товары'], ['clients', 'Клиенты'], ['staff', 'Менеджеры', 'managers'], ['unmet', 'Что искали и не нашли']],
   catalog: [['products', 'Товары и категории'], ['bulk', 'Массовое редактирование'], ['import', 'Импорт прайса'], ['discounts', 'Скидки и промокоды'], ['finder', 'Подбор запчастей']],
   terms: [['payments', 'Способы оплаты и реквизиты'], ['finance', 'Финансовые операции'], ['delivery', 'Доставка'], ['returns', 'Правила возврата', 'returns']],
   content: [['news', 'Новости', 'news'], ['promo', 'Объявление над шапкой'], ['partners', 'Партнёры'], ['footer', 'Подвал сайта'], ['terms', 'Правила сайта']],

@@ -70,6 +70,8 @@ def _public_product(product: dict) -> dict:
 
 
 async def storefront_products(products, user):
+    from offers import with_offers
+    products = await with_offers(products, user)
     if not user or user.get("role") != "admin":
         # the wholesale price is shown only to wholesale clients, as their price
         from database import client_product

@@ -7,6 +7,13 @@ const CartContext = createContext(null);
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
+// one cart line = product + warehouse it is sold from
+export const lineKey = (item) => `${item.product_id}@${item.warehouse_id || ''}`;
+const sameLine = (key) => (item) => (key.includes('@') ? lineKey(item) === key : item.product_id === key);
+const whQuery = (key) => (key.includes('@') && key.split('@')[1] ? `?warehouse_id=${encodeURIComponent(key.split('@')[1])}` : '');
+const pidOf = (key) => key.split('@')[0];
+const whOf = (key) => (key.includes('@') ? key.split('@')[1] || undefined : undefined);
+
 export const CartProvider = ({ children }) => {
   const [storedCart, setCart] = useState({ items: [] });
   const [loading, setLoading] = useState(false);
@@ -52,10 +59,10 @@ export const CartProvider = ({ children }) => {
     }
   }, [user, token, fetchCart]);
 
-  const addToCart = useCallback(async (productId, quantity = 1) => {
+  const addToCart = useCallback(async (productId, quantity = 1, warehouseId) => {
     if (!token) return false;
     try {
-      await axios.post(`${API}/cart/add`, { product_id: productId, quantity });
+      await axios.post(`${API}/cart/add`, { product_id: productId, quantity, ...(warehouseId ? { warehouse_id: warehouseId } : {}) });
       await fetchCart();
       return true;
     } catch (err) {
@@ -75,9 +82,9 @@ export const CartProvider = ({ children }) => {
     setCart(prev => ({
       ...prev,
       items: newQuantity === 0 
-        ? prev.items.filter(item => item.product_id !== productId)
+        ? prev.items.filter(item => !sameLine(productId)(item))
         : prev.items.map(item => 
-            item.product_id === productId 
+            sameLine(productId)(item)
               ? { ...item, quantity: newQuantity }
               : item
           )
@@ -99,9 +106,9 @@ export const CartProvider = ({ children }) => {
       
       try {
         if (finalQuantity === 0) {
-          await axios.delete(`${API}/cart/${productId}`);
+          await axios.delete(`${API}/cart/${pidOf(productId)}${whQuery(productId)}`);
         } else {
-          const res = await axios.post(`${API}/cart/update`, { product_id: productId, quantity: finalQuantity });
+          const res = await axios.post(`${API}/cart/update`, { product_id: pidOf(productId), quantity: finalQuantity, warehouse_id: whOf(productId) });
           // Apply server-recomputed prices (tier/quantity discounts) instantly,
           // but only if the user hasn't queued another change in the meantime.
           if (res?.data?.items && !(productId in pendingUpdates.current)) {
@@ -123,7 +130,7 @@ export const CartProvider = ({ children }) => {
     // Optimistic removal
     setCart(prev => ({
       ...prev,
-      items: prev.items.filter(item => item.product_id !== productId)
+      items: prev.items.filter(item => !sameLine(productId)(item))
     }));
     
     // Clear any pending updates
@@ -134,7 +141,7 @@ export const CartProvider = ({ children }) => {
     delete pendingUpdates.current[productId];
     
     try {
-      await axios.delete(`${API}/cart/${productId}`);
+      await axios.delete(`${API}/cart/${pidOf(productId)}${whQuery(productId)}`);
     } catch (err) {
       console.error('Failed to remove from cart', err);
       fetchCart();

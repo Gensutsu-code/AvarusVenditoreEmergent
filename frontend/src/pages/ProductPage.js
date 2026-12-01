@@ -16,6 +16,7 @@ import DiscountRequestModal from '../components/DiscountRequestModal';
 import ProductRequestModal from '../components/ProductRequestModal';
 import { computeDiscount, formatDiscountBadge, formatUntilDate, getQuantityTiers, getActiveTier, isProductAvailable, getPromoStock } from '../utils/productHelpers';
 import { DeliveryBadge } from '../components/DeliveryBadge';
+import { WarehouseOffers, DeliveryInfo } from '../components/WarehouseOffers';
 import { PromoCountdown } from '../components/PromoCountdown';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
@@ -74,7 +75,7 @@ export default function ProductPage() {
   };
   fetchRelatedProductsRef.current = fetchRelatedProducts;
 
-  const handleAddToCart = async () => {
+  const handleAddToCart = async (warehouseId) => {
     if (!user) {
       toast.error('Войдите для добавления в корзину');
       navigate('/login');
@@ -83,7 +84,7 @@ export default function ProductPage() {
 
     trackClick('add_to_cart', '/product');
     setAddingToCart(true);
-    const success = await addToCart(product.id, quantity);
+    const success = await addToCart(product.id, quantity, (typeof warehouseId === 'string' && warehouseId) || product.warehouse_id);
     if (success) {
       toast.success(`${product.name} добавлен в корзину (${quantity} шт.)`);
     } else {
@@ -502,7 +503,7 @@ export default function ProductPage() {
                 </div>
                 <div>
                   <p className="text-xs text-slate-500 mb-1">Доставка</p>
-                  <DeliveryBadge stockRegions={product.stock_regions} productId={product.id} size="lg" />
+                  {product.delivery ? <DeliveryInfo delivery={product.delivery} warehouseName={product.warehouse_name} testid="product-delivery" /> : isProductAvailable(product) ? <DeliveryBadge stockRegions={product.stock_regions} productId={product.id} size="lg" /> : <span className="text-sm font-semibold text-rose-600" data-testid="product-out-of-stock">Нет в наличии</span>}
                 </div>
               </div>
 
@@ -628,6 +629,11 @@ export default function ProductPage() {
                   )}
                 </motion.div>
               </div>
+              {product.offers?.length > 0 && (
+                <div className="mt-4 glass-card rounded-xl" data-testid="product-offers">
+                  <WarehouseOffers product={product} canBuy={!!user} onAdd={(wh) => handleAddToCart(wh)} />
+                </div>
+              )}
 
               {/* Secondary actions */}
               <div className="flex gap-3">

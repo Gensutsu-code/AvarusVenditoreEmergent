@@ -2,6 +2,7 @@ import { getWorkspacePreferences } from '../lib/workspacePreferences';
 import { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
+import { ProductOffersPanel, AiCrossArticles } from '../components/admin/ProductOffersPanel';
 import { useLive } from '../lib/live';
 import { motion } from 'framer-motion';
 import { Users, Package, ShoppingBag, User, Plus, Pencil, Trash2, Save, Eye, FolderOpen, Megaphone, Upload, MessageCircle, Send, BarChart3, Download, Pin, Tag, X, Copy, Gift, ChevronDown, ChevronUp, Paperclip, Play, ZoomIn, ZoomOut, Settings, CreditCard, FileText, ScrollText, RotateCcw, Merge, Truck, ListChecks, Warehouse, LayoutDashboard, Search } from 'lucide-react';
@@ -296,7 +297,7 @@ export default function AdminPage({ section = 'products', crmView, bonusView, no
 
   // Product handlers
   const handleSaveProduct = async () => {
-    if (!editingProduct.name || !editingProduct.article || !editingProduct.price) {
+    if (!editingProduct.name || !editingProduct.article) {
       toast.error('Заполните обязательные поля');
       return;
     }
@@ -306,6 +307,8 @@ export default function AdminPage({ section = 'products', crmView, bonusView, no
     const {
       discount_active, discount_type, discount_value, discount_label, discount_description,
       discount_until, discount_tiers, promo_allocated_stock, promo_remaining_stock,
+      // prices, stock and warehouse are set by goods receipts only
+      price, wholesale_price, purchase_price, min_price, stock, offers, delivery, warehouse_id, warehouse_name, warehouse_region,
       ...productFields
     } = editingProduct;
 
@@ -1734,45 +1737,7 @@ export default function AdminPage({ section = 'products', crmView, bonusView, no
               </div>
 
               <div className="grid grid-cols-3 gap-4 p-4 bg-slate-50 rounded-xl">
-                <div>
-                  <Label className="text-xs font-semibold uppercase text-teal-600">Цена *</Label>
-                  <Input
-                    type="number"
-                    value={editingProduct.price}
-                    onChange={(e) => setEditingProduct({ ...editingProduct, price: parseFloat(e.target.value) || 0 })}
-                    className="mt-1.5 border-slate-200 focus:border-teal-500 focus:ring-teal-500"
-                    data-testid="product-price-input"
-                  />
-                  <Label className="text-xs font-semibold uppercase text-teal-700 mt-2 block">Оптовая цена</Label>
-                  <Input
-                    type="number"
-                    min="0"
-                    value={editingProduct.wholesale_price || ''}
-                    placeholder="как розничная"
-                    onChange={(e) => setEditingProduct({ ...editingProduct, wholesale_price: parseFloat(e.target.value) || 0 })}
-                    className="mt-1.5 border-slate-200 focus:border-teal-500 focus:ring-teal-500"
-                    data-testid="product-wholesale-price-input"
-                  />
-                  <p className="text-[11px] text-slate-400 mt-1">Видят только оптовые клиенты. Пусто — продаётся оптовикам по розничной цене</p>
-                  <Label className="text-xs font-semibold uppercase text-amber-600 mt-2 block">Закупочная цена</Label>
-                  <Input
-                    type="number"
-                    value={editingProduct.purchase_price ?? 0}
-                    onChange={(e) => setEditingProduct({ ...editingProduct, purchase_price: parseFloat(e.target.value) || 0 })}
-                    className="mt-1.5 border-slate-200 focus:border-amber-500 focus:ring-amber-500"
-                    data-testid="product-purchase-price-input"
-                  />
-                  <Label className="text-xs font-semibold uppercase text-rose-600 mt-2 block">Минимальная цена (пол)</Label>
-                  <Input
-                    type="number"
-                    value={editingProduct.min_price ?? ''}
-                    placeholder={`по умолчанию ${Math.round((editingProduct.purchase_price || 0) * 1.3)} (закупка+30%)`}
-                    onChange={(e) => setEditingProduct({ ...editingProduct, min_price: e.target.value === '' ? null : (parseFloat(e.target.value) || 0) })}
-                    className="mt-1.5 border-slate-200 focus:border-rose-500 focus:ring-rose-500"
-                    data-testid="product-min-price-input"
-                  />
-                  <p className="text-[11px] text-slate-400 mt-1">Ниже этой цены товар не продаётся даже со скидкой на корзину</p>
-                </div>
+                <div className="sm:col-span-3"><ProductOffersPanel productId={isNewProduct ? null : editingProduct.id} /></div>
                 <div className="sm:col-span-2">
                   <div className="flex items-center justify-between rounded-lg bg-orange-50 border border-orange-200 px-3 py-2.5">
                     <div className="flex items-center gap-2">
@@ -1797,16 +1762,6 @@ export default function AdminPage({ section = 'products', crmView, bonusView, no
                       data-testid="product-markdown-comment-input"
                     />
                   )}
-                </div>
-                <div className="sm:col-span-2">
-                  <Label className="text-xs font-semibold uppercase text-teal-600">Наличие и доставка</Label>
-                  <div className="mt-1.5 flex items-start gap-2 rounded-lg bg-slate-50 border border-slate-200 px-3 py-2.5">
-                    <Warehouse className="w-4 h-4 text-slate-400 mt-0.5 flex-shrink-0" />
-                    <p className="text-[12px] text-slate-500 leading-relaxed">
-                      Наличие и срок доставки определяются автоматически по складам. Товар поступает на склад через <b>приёмку</b> во вкладке «Склад», а срок доставки рассчитывается по региону клиента. Текущий остаток: <b className="text-slate-700">{editingProduct.stock ?? 0} шт.</b>
-                      {editingProduct.stock_regions?.length ? <> · регионы: <b className="text-slate-700">{editingProduct.stock_regions.join(', ')}</b></> : null}
-                    </p>
-                  </div>
                 </div>
               </div>
 
@@ -1972,6 +1927,7 @@ export default function AdminPage({ section = 'products', crmView, bonusView, no
                   rows={2}
                   data-testid="product-cross-articles-input"
                 />
+                <AiCrossArticles product={editingProduct} categoryName={categories.find(c => c.id === editingProduct.category_id)?.name} onApply={(v) => setEditingProduct((p) => ({ ...p, cross_articles: v }))} />
               </div>
 
               <div className="flex justify-end gap-2 pt-4 border-t border-slate-100">

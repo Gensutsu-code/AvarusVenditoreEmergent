@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import axios from 'axios';
+import { ProductOffersPanel, AiCrossArticles } from '../components/admin/ProductOffersPanel';
 import { computeDiscount } from '../utils/productHelpers';
 
 const API = process.env.REACT_APP_BACKEND_URL + '/api';
@@ -443,8 +444,7 @@ const PriceControl = ({ onSet }) => {
 const EditModal = ({ product, categories, onClose, onSaved }) => {
   const [f, setF] = useState({
     name: product.name || '', article: product.article || '', manufacturer: product.manufacturer || '',
-    category_id: product.category_id || '', price: product.price || 0, wholesale_price: product.wholesale_price || '', stock: product.stock || 0,
-    delivery_days: product.delivery_days || 3, description: product.description || '',
+    category_id: product.category_id || '', description: product.description || '', cross_articles: product.cross_articles || '',
     is_original: !!product.is_original, has_guarantee: !!product.has_guarantee, is_new: !!product.is_new, bonus_eligible: product.bonus_eligible !== false,
     discount_active: !!product.discount_active, discount_type: product.discount_type || 'percent', discount_value: product.discount_value || 0,
     discount_label: product.discount_label || '', discount_until: product.discount_until ? product.discount_until.slice(0, 10) : '',
@@ -457,7 +457,6 @@ const EditModal = ({ product, categories, onClose, onSaved }) => {
     try {
       const payload = {
         ...f,
-        price: Number(f.price), wholesale_price: Number(f.wholesale_price) || 0, stock: Number(f.stock), delivery_days: Number(f.delivery_days),
         discount_value: Number(f.discount_value),
         discount_until: f.discount_until ? new Date(f.discount_until).toISOString() : null,
       };
@@ -486,14 +485,11 @@ const EditModal = ({ product, categories, onClose, onSaved }) => {
               {categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </Field>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Розничная цена"><Input type="number" value={f.price} onChange={(e) => upd('price', e.target.value)} data-testid="edit-price" /></Field>
-            <Field label="Оптовая цена"><Input type="number" min="0" value={f.wholesale_price} placeholder="как розничная" onChange={(e) => upd('wholesale_price', e.target.value)} data-testid="edit-wholesale-price" /></Field>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="Остаток"><Input type="number" value={f.stock} onChange={(e) => upd('stock', e.target.value)} data-testid="edit-stock" /></Field>
-            <Field label="Дни"><Input type="number" value={f.delivery_days} onChange={(e) => upd('delivery_days', e.target.value)} data-testid="edit-delivery" /></Field>
-          </div>
+          <ProductOffersPanel productId={product.id} />
+          <Field label="Кросс-номера (аналоги)">
+            <textarea rows={2} value={f.cross_articles} onChange={(e) => upd('cross_articles', e.target.value)} placeholder="Через запятую" className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm font-mono resize-none" data-testid="edit-cross-articles" />
+            <AiCrossArticles product={{ ...product, ...f }} categoryName={categories.find(c => c.id === f.category_id)?.name} onApply={(v) => upd('cross_articles', v)} />
+          </Field>
           <Field label="Описание"><textarea rows={3} value={f.description} onChange={(e) => upd('description', e.target.value)} className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm resize-none" data-testid="edit-description" /></Field>
           <div className="flex flex-wrap gap-3">
             <Toggle label="Оригинал" v={f.is_original} on={(v) => upd('is_original', v)} t="edit-original" />

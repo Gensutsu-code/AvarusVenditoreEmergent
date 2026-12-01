@@ -24,6 +24,7 @@ import DiscountRequestModal from '../components/DiscountRequestModal';
 import ProductRequestModal from '../components/ProductRequestModal';
 import { computeDiscount, computeNewBadge, formatDiscountBadge, formatUntilDate, getQuantityTiers, isProductAvailable, getPromoStock } from '../utils/productHelpers';
 import { DeliveryBadge } from '../components/DeliveryBadge';
+import { WarehouseOffers, DeliveryInfo, OutOfStock } from '../components/WarehouseOffers';
 import { useRegion } from '../context/RegionContext';
 import { PromoCountdown } from '../components/PromoCountdown';
 import DiscountPromoBanner from '../components/DiscountPromoBanner';
@@ -58,6 +59,7 @@ const ProductCard = ({
   formatPrice, 
   getDeliveryText,
   onRequestDiscount,
+  onRequestProduct,
   individualPrice,
   user,
   isAlternative = false
@@ -204,7 +206,9 @@ const ProductCard = ({
               <Tag className="w-3 h-3" />Уценка
             </span>
           )}
-          <DeliveryBadge stockRegions={product.stock_regions} productId={product.id} />
+          {product.delivery ? <DeliveryInfo delivery={product.delivery} warehouseName={product.warehouse_name} testid={`card-delivery-${product.id}`} />
+            : oos ? <button type="button" onClick={(e) => { e.stopPropagation(); onRequestProduct && onRequestProduct(product); }} className="inline-flex items-center h-[22px] text-[11px] font-semibold px-2.5 rounded-full border border-teal-300 text-teal-700 bg-teal-50 hover:bg-teal-100 whitespace-nowrap" data-testid={`request-order-${product.id}`}>Нет в наличии · Запросить под заказ</button>
+            : <DeliveryBadge stockRegions={product.stock_regions} productId={product.id} />}
           {minTierQty != null && (
             <span className="inline-flex items-center h-[22px] text-[11px] font-semibold px-2.5 rounded-full border whitespace-nowrap bg-rose-50 text-rose-600 border-rose-200" data-testid={`tier-badge-${product.id}`}>
               <Layers className="w-3 h-3 mr-0.5" />Опт. скидка от {minTierQty} шт.
@@ -291,6 +295,7 @@ const ProductCard = ({
       </div>
     </div>
     </div>
+    <WarehouseOffers product={product} canBuy={!!user} onAdd={(wh) => handleAddToCart(product, wh)} />
   </div>
   );
 };
@@ -425,7 +430,7 @@ const ProductModalContent = ({
             </div>
             <div className="flex justify-between items-center">
               <span className="text-slate-500">Доставка:</span>
-              <DeliveryBadge stockRegions={product.stock_regions} productId={`list-${product.id}`} />
+              {product.delivery ? <DeliveryInfo delivery={product.delivery} warehouseName={product.warehouse_name} testid={`modal-delivery-${product.id}`} /> : isProductAvailable(product) ? <DeliveryBadge stockRegions={product.stock_regions} productId={`list-${product.id}`} /> : <OutOfStock productId={product.id} compact />}
             </div>
             {product.stock_regions?.length > 0 && (
               <div className="flex justify-between">
@@ -477,6 +482,7 @@ const ProductModalContent = ({
               В корзину
             </Button>
           </div>
+          <div className="mt-3 rounded-xl border border-teal-100"><WarehouseOffers product={product} onAdd={(wh) => handleAddToCart(product, wh)} /></div>
 
           {/* Related Products */}
           <RelatedProducts 
@@ -510,6 +516,7 @@ export default function CatalogPage() {
   const { getIndividualPrice } = useIndividualPrice();
   const [discountProduct, setDiscountProduct] = useState(null);
   const [requestModalOpen, setRequestModalOpen] = useState(false);
+  const [requestArticle, setRequestArticle] = useState('');
   const { settings: siteSettings } = useFeatures();
   const requestsCfg = siteSettings.product_requests || {};
   const layout = siteSettings.catalog_ui || {};
@@ -713,7 +720,7 @@ export default function CatalogPage() {
     setSearchParams(params);
   };
 
-  const handleAddToCart = async (product) => {
+  const handleAddToCart = async (product, warehouseId) => {
     if (!user) {
       toast.error('Войдите для добавления в корзину');
       navigate('/login');
@@ -722,7 +729,7 @@ export default function CatalogPage() {
 
     trackClick('add_to_cart', '/catalog');
     const qty = quantities[product.id] || 1;
-    const success = await addToCart(product.id, qty);
+    const success = await addToCart(product.id, qty, warehouseId || product.warehouse_id);
     if (success) {
       toast.success(`${product.name} добавлен в корзину (${qty} шт.)`);
     } else {
@@ -1246,6 +1253,7 @@ export default function CatalogPage() {
                           formatPrice={formatPrice}
                           getDeliveryText={getDeliveryText}
                           onRequestDiscount={setDiscountProduct}
+                          onRequestProduct={(p) => { setRequestArticle(p.article || ''); setRequestModalOpen(true); }}
                           individualPrice={getIndividualPrice(product.id)}
                           user={user}
                         />
@@ -1280,6 +1288,7 @@ export default function CatalogPage() {
                           formatPrice={formatPrice}
                           getDeliveryText={getDeliveryText}
                           onRequestDiscount={setDiscountProduct}
+                          onRequestProduct={(p) => { setRequestArticle(p.article || ''); setRequestModalOpen(true); }}
                           individualPrice={getIndividualPrice(product.id)}
                           user={user}
                           isAlternative={true}
@@ -1320,9 +1329,10 @@ export default function CatalogPage() {
 
       {/* Product Request Modal (not found) */}
       <ProductRequestModal
+        key={requestArticle || 'search'}
         open={requestModalOpen}
-        onClose={() => setRequestModalOpen(false)}
-        initialArticle={searchQuery || ''}
+        onClose={() => { setRequestModalOpen(false); setRequestArticle(''); }}
+        initialArticle={requestArticle || searchQuery || ''}
       />
     </div>
   );

@@ -375,6 +375,27 @@ async def ai_product_description(data: DescriptionIn, user=Depends(get_current_u
     return {"description": description}
 
 
+@router.post("/admin/ai/cross-articles")
+async def ai_cross_articles(data: DescriptionIn, user=Depends(get_current_user)):
+    """Suggests cross-reference numbers (OEM and analogs) for the admin to check before saving."""
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required")
+    if not (data.article or "").strip():
+        raise HTTPException(status_code=400, detail="Сначала укажите артикул товара")
+    await _use_quota(user, "cross_articles")
+    found = await _lookup_part(
+        f"Найди кросс-номера (оригинальные OEM и аналоги других производителей) для детали: {data.name}. "
+        f"Артикул: {data.article}. Производитель: {data.manufacturer or 'не указан'}. Категория: {data.category or '-'}. "
+        f"Уже известные кроссы: {data.cross_articles or 'нет'}."
+    )
+    if not found["ok"]:
+        raise HTTPException(status_code=502, detail=AI_UNAVAILABLE)
+    own = re.sub(r"[^0-9a-zа-я]", "", (data.article or "").lower())
+    known = {re.sub(r"[^0-9a-zа-я]", "", x.lower()) for x in re.split(r"[,;\n]", data.cross_articles or "") if x.strip()}
+    articles = [a for a in found["articles"] if re.sub(r"[^0-9a-zа-я]", "", a["number"].lower()) not in known | {own}]
+    return {"articles": articles, "confident": found["confident"], "note": found["missing"]}
+
+
 # ==================== 4. SUPPORT CHAT REPLY DRAFT (admin) ====================
 
 @router.post("/admin/ai/chat-draft")
