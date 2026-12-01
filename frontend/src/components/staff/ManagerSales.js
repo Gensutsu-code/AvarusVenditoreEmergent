@@ -78,11 +78,13 @@ export const ManagerOrdersTab = ({ onRepeat, selectedId }) => {
             <span className="text-xs text-slate-400">{new Date(o.created_at).toLocaleDateString('ru-RU')}</span>
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">{orderStatusLabel(o.status)}</span>
             <span className="text-sm font-semibold text-slate-800 w-24 text-right">{money(o.total)}</span>
-            {o.commission != null && <span className="text-xs font-semibold text-emerald-600 w-28 text-right" data-testid={`manager-order-commission-${o.id}`}>ваш доход {money(o.commission)}</span>}
+            {o.commission != null && (o.commission_accrued
+              ? <span className="text-xs font-semibold text-emerald-600 w-32 text-right" title="Заказ закрыт — доход начислен" data-testid={`manager-order-commission-${o.id}`}>начислено {money(o.commission)}</span>
+              : <span className="text-xs font-semibold text-amber-600 w-32 text-right" title="Начислится после закрытия заказа" data-testid={`manager-order-commission-${o.id}`}>ожидается {money(o.commission)}</span>)}
           </button>
           {open === o.id && (
             <div className="px-11 pb-3 text-sm text-slate-600 space-y-1">
-              {o.items.map((i, idx) => <div key={idx} className="flex gap-3"><span className="flex-1 truncate">{i.name} <span className="font-mono text-[11px] text-slate-400">{i.article}</span></span><span>{i.quantity} шт. × {money(i.price)}</span>{i.commission != null && <span className="w-24 text-right font-semibold text-emerald-600" data-testid={`manager-order-${o.id}-item-${idx}-commission`}>+{money(i.commission)}</span>}</div>)}
+              {o.items.map((i, idx) => <div key={idx} className="flex gap-3"><span className="flex-1 truncate">{i.name} <span className="font-mono text-[11px] text-slate-400">{i.article}</span></span><span>{i.quantity} шт. × {money(i.price)}</span>{i.commission != null && <span className={`w-24 text-right font-semibold ${o.commission_accrued ? 'text-emerald-600' : 'text-amber-600'}`} data-testid={`manager-order-${o.id}-item-${idx}-commission`}>+{money(i.commission)}</span>}</div>)}
               <p className="text-xs text-slate-400 pt-1">{o.address}{o.phone ? ` · ${o.phone}` : ''}{o.comment ? ` · ${o.comment}` : ''}</p>
               <Button size="sm" variant="outline" onClick={() => repeat(o)} className="mt-2" data-testid={`manager-order-repeat-${o.id}`}><RotateCcw className="w-3.5 h-3.5 mr-1.5" />Повторить заказ</Button>
             </div>
