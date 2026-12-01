@@ -105,6 +105,7 @@ class ProductCreate(BaseModel):
     has_guarantee: Optional[bool] = False
     bonus_eligible: Optional[bool] = True
     purchase_price: Optional[float] = 0
+    wholesale_price: Optional[float] = None
     min_price: Optional[float] = None  # floor price (default purchase_price*1.3)
     is_markdown: Optional[bool] = False  # уценённый товар
     markdown_comment: Optional[str] = ""
@@ -141,6 +142,7 @@ class ProductUpdate(BaseModel):
     has_guarantee: Optional[bool] = None
     bonus_eligible: Optional[bool] = None
     purchase_price: Optional[float] = None
+    wholesale_price: Optional[float] = None
     min_price: Optional[float] = None
     is_markdown: Optional[bool] = None
     markdown_comment: Optional[str] = None
@@ -177,6 +179,7 @@ class ProductResponse(BaseModel):
     has_guarantee: Optional[bool] = False
     bonus_eligible: Optional[bool] = True
     purchase_price: Optional[float] = 0
+    wholesale_price: Optional[float] = None
     min_price: Optional[float] = None
     is_markdown: Optional[bool] = False
     markdown_comment: Optional[str] = ""

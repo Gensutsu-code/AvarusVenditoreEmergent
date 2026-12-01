@@ -230,6 +230,9 @@ export default function CartPage() {
   const cartDiscountPct = cart.cart_discount?.admin_percent || 0;
   const cartDiscountAmount = cart.items.reduce((s, i) => s + (((i.price_before_cart_discount ?? i.price) - i.price) * i.quantity), 0);
   const subtotalBeforeCartDiscount = cartTotal + cartDiscountAmount;
+  const cdMinTotal = Math.max(0, Number(featureSettings.cart_discounts?.min_cart_total ?? extendedFeatureDefaults.cart_discounts.min_cart_total) || 0);
+  const cdLocked = cdMinTotal > 0 && subtotalBeforeCartDiscount < cdMinTotal;
+  const cdLockedHint = `Доступно при заказе от ${formatPrice(cdMinTotal)}₽`;
 
   const submitCartDiscount = async () => {
     const p = Number(cdPercent);
@@ -857,9 +860,12 @@ export default function CartPage() {
                       <button type="button" onClick={cancelCartDiscount} disabled={cdBusy} className="text-xs font-medium text-rose-600 hover:underline" data-testid="cancel-cart-discount-btn">Отменить</button>
                     </div>
                   ) : (
-                    <button type="button" onClick={() => setCdModalOpen(true)} className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg border-2 border-dashed border-teal-300 text-teal-700 font-medium hover:bg-teal-50 transition-colors" data-testid="request-cart-discount-btn">
-                      <Tag className="w-4 h-4" />Запросить скидку на корзину
-                    </button>
+                    <span className="block" title={cdLocked ? cdLockedHint : undefined} data-testid="request-cart-discount-wrap">
+                      <button type="button" onClick={() => setCdModalOpen(true)} disabled={cdLocked} aria-disabled={cdLocked} className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-lg border-2 border-dashed font-medium transition-colors ${cdLocked ? 'border-slate-200 text-slate-400 cursor-not-allowed pointer-events-none' : 'border-teal-300 text-teal-700 hover:bg-teal-50'}`} data-testid="request-cart-discount-btn">
+                        <Tag className="w-4 h-4" />Запросить скидку на корзину
+                      </button>
+                      {cdLocked && <span className="block text-[11px] text-slate-400 text-center mt-1" data-testid="cart-discount-locked-hint">{cdLockedHint}</span>}
+                    </span>
                   )}
                 </div>
               </div>

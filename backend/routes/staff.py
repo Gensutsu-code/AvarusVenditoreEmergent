@@ -707,7 +707,7 @@ async def manager_orders(user=Depends(get_current_user)):
     } for o in orders]
 
 
-SHOWCASE_FIELDS = {**PRODUCT_PUBLIC, "purchase_price": 1, "min_price": 1, "category_id": 1, "discount_label": 1, "delivery_days": 1, "created_at": 1}
+SHOWCASE_FIELDS = {**PRODUCT_PUBLIC, "purchase_price": 1, "wholesale_price": 1, "min_price": 1, "category_id": 1, "discount_label": 1, "delivery_days": 1, "created_at": 1}
 SHOWCASE_SORT = {"name": ("name", 1), "price_asc": ("price", 1), "price_desc": ("price", -1), "stock": ("stock", -1), "new": ("created_at", -1)}
 
 
@@ -717,7 +717,7 @@ async def _pricing_of(client: dict):
     return discount, prices
 
 
-def _for_manager(p: dict, terms: tuple, discount, ind_prices: dict) -> dict:
+def _for_manager(p: dict, terms: tuple, discount, ind_prices: dict, client=None) -> dict:
     """Adds what the manager may see: promo price, his commission per unit, price for the chosen client. Never the purchase price."""
     from routes.orders import compute_promo_discount
     cost = p.pop("purchase_price", 0) or 0
@@ -727,10 +727,12 @@ def _for_manager(p: dict, terms: tuple, discount, ind_prices: dict) -> dict:
     pct, base = terms[0], terms[1]
     p["commission"] = round(max(0.0, price if base == "sales" else price - cost) * pct / 100, 2)
     if discount is not None:
-        base = ind_prices.get(p["id"], price)
-        after_promo, _, on = compute_promo_discount(p, base, 1)
+        from database import client_product
+        cp = client_product(p, client)
+        base = ind_prices.get(p["id"], cp["price"])
+        after_promo, _, on = compute_promo_discount(cp, base, 1)
         client_price = (after_promo if on else base) * (1 - discount / 100)
-        p["client_price"] = round(max(client_price, p.get("min_price") or 0), 2)
+        p["client_price"] = round(max(client_price, cp.get("min_price") or 0), 2)
         p["client_individual"] = p["id"] in ind_prices
     return p
 
@@ -738,7 +740,7 @@ def _for_manager(p: dict, terms: tuple, discount, ind_prices: dict) -> dict:
 async def _manager_quotes(products, client, commission):
     from routes.products import storefront_products
     discount, prices = await _pricing_of(client) if client else (None, {})
-    rows = [_for_manager(p, commission, discount, prices) for p in products]
+    rows = [_for_manager(p, commission, discount, prices, client) for p in products]
     if client and rows:
         # Customer prices shown to staff follow the same checkout calculation.
         effective_client = {**client, "individual_discount": discount}

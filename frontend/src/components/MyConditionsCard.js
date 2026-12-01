@@ -41,7 +41,7 @@ export const MyConditionsCard = ({ isDark = false }) => {
         <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${wholesale ? 'bg-teal-100 text-teal-700' : 'bg-slate-100 text-slate-600'}`} data-testid="my-status-badge">{wholesale ? 'Оптовый клиент' : 'Розничный клиент'}</span>
       </div>
       <div className="space-y-1.5">
-        {row('Скидка на все товары', `${data.discount}%`, data.discount_individual)}
+        {wholesale ? row('Цены', 'оптовые', false) : row('Скидка на все товары', `${data.discount}%`, data.discount_individual)}
         {row('Стоимость доставки', data.delivery_cost == null ? 'по общим правилам' : money(data.delivery_cost), data.delivery_individual)}
         {row('Отсрочка платежа', data.credit_limit > 0 ? `${data.deferral_days} дн.` : 'нет', data.credit_individual)}
         {row('Лимит отгрузки в долг', data.credit_limit > 0 ? money(data.credit_limit) : 'нет', data.credit_individual)}

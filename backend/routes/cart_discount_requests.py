@@ -29,6 +29,17 @@ def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
+async def _cart_goods_total(user) -> float:
+    """Goods in the cart at the client's own prices (no delivery, no cart discount)."""
+    from routes.orders import _load_pricing_context, _price_cart_lines, grouped_cart
+    cart = await db.carts.find_one({"user_id": user["id"]}, {"_id": 0})
+    if not cart or not cart.get("items"):
+        return 0.0
+    cart = grouped_cart(cart["items"])
+    products, ind_prices, _ = await _load_pricing_context(user, cart)
+    return _price_cart_lines(cart, products, ind_prices, 0, 0)[1]
+
+
 # --- Client endpoints ---
 
 @router.post("/cart-discount-requests")
@@ -38,6 +49,9 @@ async def create_cart_discount_request(data: CartDiscountCreate, user=Depends(ge
     maximum = fsettings("cart_discounts")["max_requested_percent"]
     if not 0 < data.requested_percent <= maximum:
         raise HTTPException(status_code=400, detail=f"Укажите скидку больше 0 и до {maximum}%")
+    threshold = fsettings("cart_discounts").get("min_cart_total", 100000)
+    if threshold and await _cart_goods_total(user) < threshold:
+        raise HTTPException(status_code=400, detail=f"Доступно при заказе от {threshold:,.0f}₽".replace(",", " "))
 
     existing = await db.cart_discount_requests.find_one({
         "user_id": user["id"],

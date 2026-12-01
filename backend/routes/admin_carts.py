@@ -5,7 +5,7 @@ from typing import Optional
 from datetime import datetime, timezone
 import uuid
 
-from database import db, get_current_user
+from database import db, get_current_user, client_product, client_products_map
 from routes.orders import compute_promo_discount
 
 from routes.features import fsettings, is_on
@@ -46,14 +46,14 @@ async def get_all_carts(user=Depends(get_current_user)):
     # Batch fetch users
     users_list = await db.users.find(
         {"id": {"$in": user_ids}},
-        {"_id": 0, "id": 1, "name": 1, "email": 1, "phone": 1}
+        {"_id": 0, "id": 1, "name": 1, "email": 1, "phone": 1, "role": 1, "customer_status": 1}
     ).to_list(1000)
     users_map = {u["id"]: u for u in users_list}
 
     # Batch fetch products
     products_list = await db.products.find(
         {"id": {"$in": list(all_product_ids)}},
-        {"_id": 0, "id": 1, "name": 1, "article": 1, "price": 1, "image_url": 1, "manufacturer": 1, "stock": 1,
+        {"_id": 0, "id": 1, "name": 1, "article": 1, "price": 1, "wholesale_price": 1, "min_price": 1, "image_url": 1, "manufacturer": 1, "stock": 1,
          "discount_active": 1, "discount_type": 1, "discount_value": 1, "discount_tiers": 1, "discount_until": 1, "discount_label": 1}
     ).to_list(10000)
     products_map = {p["id"]: p for p in products_list}
@@ -80,6 +80,7 @@ async def get_all_carts(user=Depends(get_current_user)):
             product = products_map.get(item["product_id"])
             if not product:
                 continue
+            product = client_product(product, u)
             ind_price = ind_prices_map.get((uid, item["product_id"]))
             qty = item.get("quantity", 1)
             base_price = ind_price if ind_price is not None else product["price"]
@@ -133,7 +134,8 @@ async def get_user_cart(user_id: str, user=Depends(get_current_user)):
 
     product_ids = [item["product_id"] for item in cart.get("items", [])]
     products = await db.products.find({"id": {"$in": product_ids}}, {"_id": 0}).to_list(100)
-    products_map = {p["id"]: p for p in products}
+    client = await db.users.find_one({"id": user_id}, {"_id": 0, "role": 1, "customer_status": 1})
+    products_map = client_products_map(products, client)
 
     ind_prices = await db.individual_prices.find(
         {"user_id": user_id, "active": True, "product_id": {"$in": product_ids}},

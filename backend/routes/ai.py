@@ -349,7 +349,8 @@ async def ai_search(data: SearchIn, user=Depends(get_current_user)):
         if p:
             p["in_stock"] = (p.get("stock") or 0) > 0
             products.append(p)
-    return {"keywords": keywords, "explanation": explanation, "products": products}
+    from routes.products import storefront_products
+    return {"keywords": keywords, "explanation": explanation, "products": await storefront_products(products, user)}
 
 
 # ==================== 3. PRODUCT DESCRIPTION (admin) ====================

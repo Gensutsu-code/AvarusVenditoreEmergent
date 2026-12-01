@@ -157,7 +157,8 @@ async def _build_cart(user):
         return {"items": []}
     
     products = await db.products.find({"id": {"$in": product_ids}}, {"_id": 0}).to_list(len(product_ids))
-    products_map = {p["id"]: p for p in products}
+    from database import client_products_map
+    products_map = client_products_map(products, user)
     
     # Fetch active individual prices for this user
     ind_prices = await db.individual_prices.find(
@@ -361,7 +362,8 @@ async def _load_pricing_context(user, cart):
         {"user_id": user["id"], "active": True, "product_id": {"$in": product_ids}}, {"_id": 0}
     ).to_list(1000)
     cd = await db.cart_discount_requests.find_one({"user_id": user["id"], "status": "approved"}, {"_id": 0})
-    return {p["id"]: p for p in products}, {ip["product_id"]: ip["price"] for ip in ind_prices}, cd
+    from database import client_products_map
+    return client_products_map(products, user), {ip["product_id"]: ip["price"] for ip in ind_prices}, cd
 
 
 def grouped_cart(cart_items):
@@ -423,7 +425,8 @@ async def _compute_order_pricing(data, user, cart, private_context=None):
     
     product_ids = [item["product_id"] for item in cart["items"]]
     products = await db.products.find({"id": {"$in": product_ids}}, {"_id": 0}).to_list(len(product_ids))
-    products_map = {p["id"]: p for p in products}
+    from database import client_products_map
+    products_map = client_products_map(products, user)
     
     # Fetch active individual prices for this user
     ind_prices = await db.individual_prices.find(

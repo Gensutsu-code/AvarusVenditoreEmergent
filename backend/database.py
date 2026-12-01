@@ -78,11 +78,30 @@ async def get_status_conditions() -> dict:
     return {k: {**v, **(saved.get(k) or {})} for k, v in DEFAULT_STATUS_CONDITIONS.items()}
 
 
+def is_wholesale(user) -> bool:
+    return bool(user) and user.get("role", "user") == "user" and user.get("customer_status") == "wholesale"
+
+
+def client_product(product: dict, user) -> dict:
+    """Wholesale clients buy at the product's wholesale price (retail price if it is not set), with no promo on top."""
+    wp = float(product.get("wholesale_price") or 0)
+    if not wp or not is_wholesale(user):
+        return product
+    floor = product.get("min_price")
+    return {**product, "price": wp, "discount_active": False, "discount_tiers": [],
+            "min_price": min(floor, wp) if floor is not None else None}
+
+
+def client_products_map(products, user) -> dict:
+    return {p["id"]: client_product(p, user) for p in products}
+
+
 def effective_conditions(user: dict, sc: dict) -> dict:
     """Individual conditions of the client win over the standard ones of the status."""
     status = "wholesale" if (user or {}).get("customer_status") == "wholesale" else "retail"
     std = sc[status]
-    ind_discount = float(user.get("individual_discount") or 0)
+    # wholesale clients get the wholesale price only: no status or individual % discount
+    ind_discount = 0.0 if status == "wholesale" else float(user.get("individual_discount") or 0)
     ind_delivery = user.get("delivery_cost")
     ind_credit = user.get("credit_status") == "approved" and (user.get("credit_limit") or 0) > 0
     if ind_credit:
@@ -93,7 +112,7 @@ def effective_conditions(user: dict, sc: dict) -> dict:
         limit, term = 0.0, 0
     return {
         "customer_status": status,
-        "discount": ind_discount if ind_discount > 0 else float(std.get("discount") or 0),
+        "discount": 0.0 if status == "wholesale" else (ind_discount if ind_discount > 0 else float(std.get("discount") or 0)),
         "discount_individual": ind_discount > 0,
         "delivery_cost": ind_delivery if ind_delivery not in (None, "") else std.get("delivery_cost"),
         "delivery_individual": ind_delivery not in (None, ""),

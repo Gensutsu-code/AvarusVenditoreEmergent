@@ -158,6 +158,7 @@ const PARAM_FIELDS = {
   ],
   cart_discounts: [
     { name: 'max_requested_percent', type: 'number', min: 1, max: 90, label: 'Наибольший процент, который клиент может запросить в корзине' },
+    { name: 'min_cart_total', type: 'number', min: 0, label: 'Запрос доступен при сумме товаров в корзине от, ₽', hint: '0 — без ограничения' },
   ],
   garage: [
     { name: 'max_vehicles', type: 'number', label: 'Лимит техники на клиента', hint: '0 — без ограничения' },

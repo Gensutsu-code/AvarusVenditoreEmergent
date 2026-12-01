@@ -1740,6 +1740,17 @@ export default function AdminPage({ section = 'products', crmView, bonusView, no
                     className="mt-1.5 border-slate-200 focus:border-teal-500 focus:ring-teal-500"
                     data-testid="product-price-input"
                   />
+                  <Label className="text-xs font-semibold uppercase text-teal-700 mt-2 block">Оптовая цена</Label>
+                  <Input
+                    type="number"
+                    min="0"
+                    value={editingProduct.wholesale_price || ''}
+                    placeholder="как розничная"
+                    onChange={(e) => setEditingProduct({ ...editingProduct, wholesale_price: parseFloat(e.target.value) || 0 })}
+                    className="mt-1.5 border-slate-200 focus:border-teal-500 focus:ring-teal-500"
+                    data-testid="product-wholesale-price-input"
+                  />
+                  <p className="text-[11px] text-slate-400 mt-1">Видят только оптовые клиенты. Пусто — продаётся оптовикам по розничной цене</p>
                   <Label className="text-xs font-semibold uppercase text-amber-600 mt-2 block">Закупочная цена</Label>
                   <Input
                     type="number"

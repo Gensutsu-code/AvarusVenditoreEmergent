@@ -55,8 +55,9 @@ export const StatusConditionsSettings = ({ isDark = false, scope = 'all' }) => {
         {scope !== 'manager' && [['retail', 'Розничный клиент'], ['wholesale', 'Оптовый клиент']].map(([status, name]) => (
           <div key={status} className={card} data-testid={`status-conditions-${status}`}>
             <p className={title}>{name}</p>
+            {status === 'wholesale' && <p className="text-xs text-slate-500 -mt-2 mb-3" data-testid="status-wholesale-price-note">Оптовые клиенты покупают по оптовой цене из карточки товара, без процентных скидок. Если оптовая цена не задана — по розничной.</p>}
             <div className="grid grid-cols-2 gap-3">
-              {ROWS.map((r) => (
+              {ROWS.filter((r) => !(status === 'wholesale' && r.key === 'discount')).map((r) => (
                 <label key={r.key} className="text-sm font-medium text-slate-700">{r.label}
                   <input type="number" min="0" step={r.key === 'deferral_days' ? 1 : 'any'} max={r.max} value={data[status]?.[r.key] ?? ''} placeholder={r.placeholder} onChange={(e) => set(status, r.key, e.target.value, r.nullable)} className={input} data-testid={`status-${status}-${r.key}`} />
                 </label>
