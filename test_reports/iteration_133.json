@@ -1,0 +1,41 @@
+{
+  "summary": "Tested wholesale prices and the 100 000 ₽ threshold for the cart discount request, on the backend (13 pytest checks, self-contained, own TEST_ users and products) and in the UI (Playwright with admin, wholesale and retail sessions). All requested features work. The only failure is a minor one: POST /api/shop/prices ignores the wholesale price. No real order was placed. Checkout pricing was checked with POST /api/cart/preview, which runs the same _compute_order_pricing as POST /api/orders.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/shop/prices", "issue": "Returns the retail price (60000) to a wholesale client instead of the wholesale price (45000). Cause: the projection {'_id':0,'id':1,'price':1} (routes/products.py:103) leaves out wholesale_price (and min_price), so client_product() never sees it. Fix: add 'wholesale_price':1,'min_price':1 to the projection. No frontend code calls this endpoint today."},
+      {"endpoint": "GET /api/cart, /api/cart/quote, /api/cart/preview", "issue": "Wholesale clients still get the payment-method adjustment (cash_adjustment = -10% on preview: 'Скидка за оплату (10%)', 90 000 -> 81 000). The status and individual % discounts are correctly 0. Needs a product decision: the user asked for 'no % discounts' for wholesale clients, so either exclude the payment-method discount for them or confirm that it is intended."},
+      {"endpoint": "routes/discount_requests.py:147 (product price request)", "issue": "Uses the raw product document, so any price/original price stored for a wholesale client's request is the retail price, not his wholesale price. Not verified at runtime."},
+      {"endpoint": "routes/orders.py _load_pricing_context", "issue": "Individual prices are always loaded here, while GET /api/cart skips them when the price_requests feature is off. So the threshold check in _cart_goods_total and the /cart/quote total can differ from the cart page when that feature is disabled. This existed before this change; it only matters with price_requests off."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Admin > Catalog > bulk view (AdminProductsPage EditModal)", "issues": ["The second product edit dialog (view=bulk) has no wholesale price field. Only the AdminPage catalog dialog has product-wholesale-price-input."]},
+      {"screen": "Admin > CRM > Настройки клиентов > Заявки на смену условий", "issues": ["Client requests to become wholesale still show and apply 'скидка N%'. Wholesale clients no longer get any % discount, so the discount part of these requests (and of individual conditions for wholesale clients) silently has no effect. Hide it or explain it for wholesale."]},
+      {"screen": "Admin catalog product cards", "issues": ["Cards show only the retail price. Showing the wholesale price when it is set would help admins (optional)."]}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/test_iter133_wholesale_prices.py", "/app/backend/tests/ws_ui_fixture.py"],
+  "action_items": [
+    "Fix the /api/shop/prices projection to include wholesale_price and min_price (routes/products.py:103)",
+    "Decide whether the payment-method % adjustment (cash -10%) should apply to wholesale clients; the user asked for no % discounts for them",
+    "Optional: add a wholesale price field to the AdminProductsPage (bulk view) EditModal",
+    "Optional: hide or explain the discount % in wholesale status-change requests and in individual conditions for wholesale clients"
+  ],
+  "critical_code_review_comments": [
+    "client_product() and effective_conditions() are applied consistently in the cart, quote, preview, order pricing, storefront_products, manager quotes and admin carts.",
+    "storefront_products removes wholesale_price for every non-admin user, and ProductResponse with response_model_exclude_unset keeps it out of the JSON. Verified for anonymous and retail users on /products, /products/{id}, /products/search, /products/{id}/related and /favorites.",
+    "get_current_user overrides individual_discount with effective_conditions, so the 'user.get(\"individual_discount\")' check in _compute_order_pricing safely gives 0 for wholesale clients. This is verified: preview individual_discount_amount = 0 for a wholesale client with individual_discount = 10.",
+    "The cart-discount threshold uses _price_cart_lines with no payment adjustment, so it matches the frontend cdLocked calculation (the goods subtotal from /api/cart)."
+  ],
+  "updated_files": ["/app/backend/tests/test_iter133_wholesale_prices.py", "/app/backend/tests/ws_ui_fixture.py"],
+  "success_rate": {"backend": "92% (12/13; the failure is /shop/prices, minor)", "frontend": "100%"},
+  "seed_data_creation": "No seed data was created. Test data: TEST_wholesale_*/TEST_retail_* and TEST_UI_* users inserted directly into Mongo, and TEST_WS_*/TEST_UI_* products created through the admin API. All were deleted by exact id afterwards (verified: 0 left). user@demo.com and the feature settings were not touched. cart_discounts was already enabled with min_cart_total 100000.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Run the backend test with `pytest --noconftest -p no:xdist backend/tests/test_iter133_wholesale_prices.py`. --noconftest skips the heavy autouse stock top-up in conftest.py. The test creates its own users and products and signs JWTs with JWT_SECRET. For UI tests use `python backend/tests/ws_ui_fixture.py setup` (writes /tmp/ws_ctx.json with tokens for the access_token cookie), then `... cleanup`. Admin pages checked: /admin?sub=catalog (product dialog), /admin/crm?sub=conditions (StatusConditionsSettings), /admin/features (feature-open-cart_discounts -> feature-cart_discounts-form-min_cart_total). The shop's cash payment adjustment is -10%, so quote and preview prices are 0.9 × the price shown in the cart.",
+  "rca of the issue": "/shop/prices: the Mongo projection drops wholesale_price before client_product() runs, so the wholesale substitution never happens."
+}

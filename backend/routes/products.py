@@ -100,7 +100,7 @@ async def shop_prices(body: dict, user=Depends(get_current_user)):
     ids = body.get("product_ids")
     if not isinstance(ids,list) or len(ids)>1000 or any(not isinstance(key,str) for key in ids):
         raise HTTPException(422,"Некорректные товары")
-    products=await db.products.find({"id":{"$in":ids}},{"_id":0,"id":1,"price":1}).to_list(len(ids) or 1)
+    products=await db.products.find({"id":{"$in":ids}},{"_id":0,"id":1,"price":1,"wholesale_price":1,"min_price":1}).to_list(len(ids) or 1)
     return {"prices":{p["id"]:p["price"] for p in await storefront_products(products,user)}}
 
 
