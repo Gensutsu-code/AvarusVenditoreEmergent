@@ -198,7 +198,7 @@ async def _build_cart(user):
                 final_unit_price = round(floor, 2)
             items_with_details.append({
                 "product_id": item["product_id"],
-                "warehouse_id": product.get("warehouse_id"),
+                "warehouse_id": item.get("warehouse_id"),
                 "warehouse_name": product.get("warehouse_name"),
                 "delivery": product.get("delivery"),
                 "stock": product.get("stock"),
@@ -342,7 +342,7 @@ def _price_cart_lines(cart, products_map, ind_prices_map, cart_discount_pct, pay
             
             item_data = {
                 "product_id": cart_item["product_id"],
-                "warehouse_id": product.get("warehouse_id"),
+                "warehouse_id": cart_item.get("warehouse_id") or product.get("warehouse_id"),
                 "warehouse_name": product.get("warehouse_name"),
                 "delivery": product.get("delivery"),
                 "name": product["name"],

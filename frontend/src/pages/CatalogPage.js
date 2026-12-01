@@ -871,7 +871,7 @@ export default function CatalogPage() {
         </div>
 
         {/* Two-column layout: Sidebar + Content */}
-        <div className="flex gap-6">
+        <div className="flex flex-col md:flex-row gap-6">
           {/* Left sidebar — Filters (only after search) */}
           {(searchQuery || categoryId) && (
           <aside className="hidden md:block w-64 flex-shrink-0" data-testid="filters-sidebar">

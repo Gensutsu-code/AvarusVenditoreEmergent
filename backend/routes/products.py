@@ -75,7 +75,8 @@ async def storefront_products(products, user):
     if not user or user.get("role") != "admin":
         # the wholesale price is shown only to wholesale clients, as their price
         from database import client_product
-        products = [{k: v for k, v in client_product(p, user).items() if k != "wholesale_price"} for p in products]
+        # purchase_price (supplier cost) comes back from the warehouse offer: never show it (SEC-02)
+        products = [{k: v for k, v in client_product(p, user).items() if k not in ("wholesale_price", "purchase_price")} for p in products]
     if not products or not user or user.get("role", "user") != "user":
         return products
     member = await db.partner_members.find_one({"_id":user["id"], "partner_enabled":True}, {"_id":1})

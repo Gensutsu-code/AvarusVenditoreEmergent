@@ -222,7 +222,7 @@ export default function CartPage() {
 
   // Whole order arrives when its slowest item arrives
   const orderEta = (() => {
-    const days = cart.items.reduce((m, i) => Math.max(m, computeDelivery(i.stock_regions).days_max || 0), 0);
+    const days = cart.items.reduce((m, i) => Math.max(m, (i.delivery?.days_max ?? computeDelivery(i.stock_regions).days_max) || 0), 0);
     const d = new Date();
     d.setDate(d.getDate() + days);
     return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' });
