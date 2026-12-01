@@ -66,9 +66,16 @@ export const StatusConditionsSettings = ({ isDark = false, scope = 'all' }) => {
         ))}
         {scope !== 'clients' && <div className={card} data-testid="status-conditions-manager">
           <p className={title}>Менеджер</p>
-          <label className="text-sm font-medium text-slate-700">Стандартная комиссия от прибыли, %
+          <label className="text-sm font-medium text-slate-700">Считать вознаграждение
+            <select value={data.manager?.commission_base || 'profit'} onChange={(e) => setData({ ...data, manager: { ...data.manager, commission_base: e.target.value } })} className={input} data-testid="status-manager-commission-base">
+              <option value="profit">Процент с прибыли</option>
+              <option value="sales">Процент с продаж (с суммы заказа)</option>
+            </select>
+          </label>
+          <label className="mt-3 block text-sm font-medium text-slate-700">Стандартный процент, %
             <input type="number" step="any" min="0" max="100" value={data.manager?.commission_percent ?? 0} onChange={(e) => set('manager', 'commission_percent', e.target.value)} className={input} data-testid="status-manager-commission" />
           </label>
+          <p className="text-sm text-slate-500 mt-2">Изменение сразу пересчитывает доход менеджеров по всем их заказам, включая уже оформленные.</p>
           <p className="text-sm text-slate-500 mt-2">Персональную комиссию можно задать в учётной записи менеджера.</p>
         </div>}
       </div>

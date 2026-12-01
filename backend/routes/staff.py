@@ -2,7 +2,7 @@
 import re
 import uuid
 from datetime import datetime, timezone, timedelta
-from typing import Optional
+from typing import Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, Field
@@ -41,6 +41,7 @@ class ClientConditions(BaseModel):
 
 class ManagerConditions(BaseModel):
     commission_percent: float = Field(default=0, ge=0, le=100)
+    commission_base: Literal["profit", "sales"] = "profit"
 
 
 class StatusConditionsIn(BaseModel):
@@ -195,11 +196,8 @@ async def _manager_stats(manager: dict, period: str, detailed: bool = True, clie
         query["created_at"] = {"$gte": (datetime.now(timezone.utc) - timedelta(days=PERIOD_DAYS[period])).isoformat()}
     orders = await db.orders.find(query, {"_id": 0}).sort("created_at", -1).to_list(5000)
     cost_map, fallback = await _cost_maps(orders)
-    sc = await get_status_conditions()
-    pct = manager.get("commission_percent")
-    individual = pct is not None
-    if not individual:
-        pct = sc["manager"]["commission_percent"]
+    from database import manager_commission_terms, commission_amount
+    pct, base, individual = await manager_commission_terms(manager)
 
     revenue = cost = commission = expected = 0.0
     by_client, by_product, order_rows = {}, {}, []
@@ -224,9 +222,8 @@ async def _manager_stats(manager: dict, period: str, detailed: bool = True, clie
             lines.append({"name": i.get("name"), "article": i.get("article"), "quantity": qty, "revenue": round(line_rev, 2), "profit": round(line_rev - line_cost, 2)})
         revenue += goods
         cost += o_cost
-        # the percent saved in the order at purchase time; older orders without it use the current one
-        o_pct = o.get("manager_commission_percent")
-        o_commission = (goods - o_cost) * (pct if o_pct is None else o_pct) / 100
+        # always the current terms of the manager who handles the order
+        o_commission = commission_amount(goods, o_cost, pct, base)
         # income accrues when the order is closed; orders still in work are shown as expected
         if o.get("status") in CLOSED_ORDER_STATUSES:
             commission += o_commission
@@ -243,7 +240,7 @@ async def _manager_stats(manager: dict, period: str, detailed: bool = True, clie
     result = {
         "period": period, "orders_count": len(orders), "clients_count": len(by_client),
         "revenue": round(revenue, 2), "cost": round(cost, 2), "profit": round(profit, 2),
-        "commission_percent": pct, "commission_individual": individual, "commission": round(max(0.0, commission), 2),
+        "commission_percent": pct, "commission_base": base, "commission_individual": individual, "commission": round(max(0.0, commission), 2),
         "commission_expected": round(max(0.0, expected), 2),
     }
     if detailed:
@@ -272,6 +269,7 @@ class ManagerCreate(BaseModel):
     position: str = Field(default="", max_length=120)
     note: str = Field(default="", max_length=500)
     commission_percent: Optional[float] = Field(default=None, ge=0, le=100)  # None = standard from site settings
+    commission_base: Optional[Literal["profit", "sales"]] = None
 
 
 class ManagerUpdate(BaseModel):
@@ -282,11 +280,12 @@ class ManagerUpdate(BaseModel):
     position: str = Field(default="", max_length=120)
     note: str = Field(default="", max_length=500)
     commission_percent: Optional[float] = Field(default=None, ge=0, le=100)
+    commission_base: Optional[Literal["profit", "sales"]] = None
     blocked: bool = False
 
 
 def _public_manager(m):
-    return {k: m.get(k) for k in ("id", "name", "email", "phone", "position", "note", "commission_percent", "blocked", "created_at")}
+    return {k: m.get(k) for k in ("id", "name", "email", "phone", "position", "note", "commission_percent", "commission_base", "blocked", "created_at")}
 
 
 async def _get_manager(manager_id: str):
@@ -326,7 +325,7 @@ async def create_manager(data: ManagerCreate, user=Depends(get_current_user)):
     doc = {
         "id": str(uuid.uuid4()), "email": email, "password": hash_password(data.password), "name": data.name.strip(),
         "phone": data.phone.strip(), "position": data.position.strip(), "note": data.note.strip(),
-        "commission_percent": data.commission_percent, "role": "manager", "blocked": False, "deleted_at": None, "created_at": _now(),
+        "commission_percent": data.commission_percent, "commission_base": data.commission_base, "role": "manager", "blocked": False, "deleted_at": None, "created_at": _now(),
     }
     await db.users.insert_one(dict(doc))
     return _public_manager(doc)
@@ -340,7 +339,7 @@ async def update_manager(manager_id: str, data: ManagerUpdate, user=Depends(get_
     if await db.users.find_one({"email": {"$regex": f"^{re.escape(email)}$", "$options": "i"}, "id": {"$ne": manager_id}}):
         raise HTTPException(status_code=400, detail="Пользователь с таким email уже существует")
     upd = {"name": data.name.strip(), "email": email, "phone": data.phone.strip(), "position": data.position.strip(),
-           "note": data.note.strip(), "commission_percent": data.commission_percent, "blocked": data.blocked}
+           "note": data.note.strip(), "commission_percent": data.commission_percent, "commission_base": data.commission_base, "blocked": data.blocked}
     if data.password:
         if len(data.password) < 6:
             raise HTTPException(status_code=400, detail="Пароль должен быть не короче 6 символов")
@@ -666,24 +665,22 @@ async def manager_orders(user=Depends(get_current_user)):
     _manager(user)
     clients = {c["id"]: c for c in await db.users.find({"manager_id": user["id"], "role": "user"}, {"_id": 0, "id": 1, "name": 1, "email": 1}).to_list(2000)}
     orders = await db.orders.find({"manager_id": user["id"], "partner_order": {"$ne": True}, "id": {"$nin": await db.partner_order_snapshots.distinct("_id")}}, {"_id": 0}).sort("created_at", -1).to_list(1000)
-    from database import manager_commission_percent
+    from database import manager_commission_terms, commission_amount
     cost_map, fallback = await _cost_maps(orders)
-    cur_pct = await manager_commission_percent(user["id"]) or 0
+    pct, base, _ = await manager_commission_terms(user)
     for o in orders:
         items = o.get("items", [])
         counted = o.get("status") != "cancelled"
         raw = sum((i.get("price") or 0) * (i.get("quantity") or 0) for i in items)
         delivery = 0 if o.get("delivery_points_used") else (o.get("delivery_fee") or 0)
         k = max(0.0, (o.get("total") or 0) - delivery) / raw if raw > 0 else 0
-        pct = o.get("manager_commission_percent")
-        pct = cur_pct if pct is None else pct
         total = 0.0
         for i in items:
             qty = i.get("quantity") or 0
             cost = cost_map.get((o["id"], i.get("product_id")))
             if cost is None:
                 cost = fallback.get(i.get("product_id"), 0) * qty
-            i["_commission"] = round(((i.get("price") or 0) * qty * k - cost) * pct / 100, 2) if counted else None
+            i["_commission"] = round(commission_amount((i.get("price") or 0) * qty * k, cost, pct, base), 2) if counted else None
             total += i["_commission"] or 0
         o["_commission"] = round(max(0.0, total), 2) if counted else None
     return [{
@@ -706,14 +703,15 @@ async def _pricing_of(client: dict):
     return discount, prices
 
 
-def _for_manager(p: dict, pct: float, discount, ind_prices: dict) -> dict:
+def _for_manager(p: dict, terms: tuple, discount, ind_prices: dict) -> dict:
     """Adds what the manager may see: promo price, his commission per unit, price for the chosen client. Never the purchase price."""
     from routes.orders import compute_promo_discount
     cost = p.pop("purchase_price", 0) or 0
     price = p.get("price") or 0
     promo_price, _, promo_on = compute_promo_discount(p, price, 1)
     p["promo_price"] = round(promo_price, 2) if promo_on else None
-    p["commission"] = round(max(0.0, price - cost) * pct / 100, 2)
+    pct, base = terms[0], terms[1]
+    p["commission"] = round(max(0.0, price if base == "sales" else price - cost) * pct / 100, 2)
     if discount is not None:
         base = ind_prices.get(p["id"], price)
         after_promo, _, on = compute_promo_discount(p, base, 1)
@@ -755,8 +753,8 @@ async def manager_products(search: str = "", in_stock: bool = False, category_id
         q["manufacturer"] = manufacturer
     if ids:
         q["id"] = {"$in": ids.split(",")}
-    from database import manager_commission_percent
-    pct = await manager_commission_percent(user["id"]) or 0
+    from database import manager_commission_terms
+    pct = await manager_commission_terms(user)
     client = await _own_client(user, client_id) if client_id else None
     field, direction = SHOWCASE_SORT.get(sort, SHOWCASE_SORT["name"])
     products = await db.products.find(q, SHOWCASE_FIELDS).sort(field, direction).to_list(500)
@@ -781,9 +779,9 @@ async def manager_product(product_id: str, client_id: str = "", user=Depends(get
     p = await db.products.find_one({"id": product_id}, {**SHOWCASE_FIELDS, "description": 1, "images": 1, "is_original": 1, "has_guarantee": 1})
     if not p:
         raise HTTPException(status_code=404, detail="Товар не найден")
-    from database import manager_commission_percent
+    from database import manager_commission_terms
     client = await _own_client(user, client_id) if client_id else None
-    p = (await _manager_quotes([p], client, await manager_commission_percent(user["id"]) or 0))[0]
+    p = (await _manager_quotes([p], client, await manager_commission_terms(user)))[0]
     levels = await db.stock_levels.find({"product_id": product_id, "quantity": {"$gt": 0}}, {"_id": 0, "warehouse_id": 1, "quantity": 1}).to_list(500)
     whs = {w["id"]: w async for w in db.warehouses.find({"id": {"$in": [l["warehouse_id"] for l in levels]}}, {"_id": 0, "id": 1, "name": 1, "region": 1})}
     p["warehouses"] = [{"name": whs[l["warehouse_id"]].get("name", ""), "region": whs[l["warehouse_id"]].get("region", ""), "quantity": l["quantity"]} for l in levels if l["warehouse_id"] in whs]
@@ -809,7 +807,7 @@ async def send_selection(user_id: str, data: SelectionIn, user=Depends(get_curre
             raise HTTPException(422, "Проверьте товары и количество")
         quantities.setdefault(product_id, quantity)
     docs = await db.products.find({"id": {"$in": list(quantities)}}, SHOWCASE_FIELDS).to_list(len(quantities))
-    quotes = {p["id"]: p for p in await _manager_quotes(docs, client, 0)}
+    quotes = {p["id"]: p for p in await _manager_quotes(docs, client, (0, "profit"))}
     items = [{"product_id": pid, "quantity": qty} for pid, qty in quantities.items() if pid in quotes]
     total = sum(quotes[item["product_id"]]["client_price"] * item["quantity"] for item in items)
     if not items:
@@ -831,7 +829,7 @@ async def my_selections(user=Depends(get_current_user)):
         return []
     docs = await db.products.find({"id": {"$in": list(ids)}},
                                   {**SHOWCASE_FIELDS, "manual_available": 1}).to_list(len(ids))
-    products = {p["id"]: p for p in await _manager_quotes(docs, user, 0)}
+    products = {p["id"]: p for p in await _manager_quotes(docs, user, (0, "profit"))}
     out = []
     for s in selections:
         items = []

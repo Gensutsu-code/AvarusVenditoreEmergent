@@ -15,7 +15,7 @@ import { ManagerSettings } from '../components/admin/ClientManagerSettings';
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 const err = (e, fallback = 'Ошибка') => { const d = e.response?.data?.detail; toast.error(typeof d === 'string' ? d : fallback); };
-const emptyForm = { name: '', email: '', password: '', phone: '', position: '', note: '', commission_percent: '', blocked: false };
+const emptyForm = { name: '', email: '', password: '', phone: '', position: '', note: '', commission_percent: '', commission_base: '', blocked: false };
 
 const ManagerForm = ({ form, setForm, onSave, saving }) => {
   const f = (k) => ({ value: form[k] ?? '', onChange: (e) => setForm({ ...form, [k]: e.target.value }) });
@@ -26,7 +26,11 @@ const ManagerForm = ({ form, setForm, onSave, saving }) => {
         <div><label className={lbl}>ФИО *</label><Input {...f('name')} placeholder="Иван Петров" data-testid="staff-name-input" /></div>
         <div><label className={lbl}>Должность</label><Input {...f('position')} placeholder="Менеджер по продажам" data-testid="staff-position-input" /></div>
         <div><label className={lbl}>Телефон</label><Input {...f('phone')} placeholder="+7 900 000-00-00" data-testid="staff-phone-input" /></div>
-        <div><label className={lbl}>Персональная комиссия от прибыли, %</label><Input type="number" aria-label="Персональная комиссия от прибыли, %" step="any" min="0" max="100" {...f('commission_percent')} placeholder="стандартный с сайта" data-testid="staff-commission-input" /></div>
+        <div><label className={lbl}>Персональный процент, %</label><Input type="number" aria-label="Персональный процент, %" step="any" min="0" max="100" {...f('commission_percent')} placeholder="стандартный с сайта" data-testid="staff-commission-input" /></div>
+        <div><label className={lbl}>Считать вознаграждение</label>
+          <select {...f('commission_base')} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" data-testid="staff-commission-base-select">
+            <option value="">Как в настройках сайта</option><option value="profit">Процент с прибыли</option><option value="sales">Процент с продаж</option>
+          </select></div>
       </div>
       <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 grid sm:grid-cols-2 gap-3">
         <p className="sm:col-span-2 text-xs font-bold uppercase text-teal-600">Данные для входа</p>
@@ -208,7 +212,7 @@ export default function AdminStaffPage({ analytics = false }) {
       toast.error('Комиссия должна быть от 0 до 100%'); return;
     }
     setSaving(true);
-    const payload = { ...form, commission_percent: form.commission_percent === '' || form.commission_percent == null ? null : Number(form.commission_percent), password: form.password || null };
+    const payload = { ...form, commission_percent: form.commission_percent === '' || form.commission_percent == null ? null : Number(form.commission_percent), commission_base: form.commission_base || null, password: form.password || null };
     try {
       if (form.id) {
         const { data } = await axios.put(`${API}/admin/staff/${form.id}`, payload);
@@ -220,7 +224,7 @@ export default function AdminStaffPage({ analytics = false }) {
     } catch (e) { err(e, 'Проверьте заполнение полей'); } finally { setSaving(false); }
   };
   const editManager = (manager) => setForm({
-    ...emptyForm, ...manager, password: '', commission_percent: manager.commission_percent ?? '',
+    ...emptyForm, ...manager, password: '', commission_percent: manager.commission_percent ?? '', commission_base: manager.commission_base || '',
   });
   const remove = async (m) => {
     if (!window.confirm(`Удалить менеджера «${m.name}»? Он не сможет войти, его клиенты будут отвязаны.`)) return;
@@ -253,7 +257,7 @@ export default function AdminStaffPage({ analytics = false }) {
                   <div className="rounded-xl border border-slate-200 bg-white overflow-x-auto" data-testid="staff-list">
                     <table className={analytics ? "w-full min-w-[850px]" : "w-full min-w-[420px]"}>
                       <thead><tr className="text-[11px] uppercase text-slate-400 text-left">
-                        <th className="px-4 py-2.5">Менеджер</th>{!analytics && <th className="px-3 py-2.5">Комиссия от прибыли</th>}{analytics && <><th className="px-3 py-2.5 text-right">Клиентов</th><th className="px-3 py-2.5 text-right">Заказов</th>
+                        <th className="px-4 py-2.5">Менеджер</th>{!analytics && <th className="px-3 py-2.5">Комиссия</th>}{analytics && <><th className="px-3 py-2.5 text-right">Клиентов</th><th className="px-3 py-2.5 text-right">Заказов</th>
                         <th className="px-3 py-2.5 text-right">Продано</th><th className="px-3 py-2.5 text-right">Прибыль</th><th className="px-3 py-2.5 text-right">Вознаграждение</th></>}<th className="px-3 py-2.5 text-right">К выплате</th>{!analytics && <th className="px-3 py-2.5" />}
                       </tr></thead>
                       <tbody>{staff.map((m) => (
@@ -266,7 +270,7 @@ export default function AdminStaffPage({ analytics = false }) {
                             </button>
                           </td>
                           {!analytics && <td className="px-3 py-3 text-sm">
-                            {m.commission_percent == null ? 'Стандартная' : m.commission_percent + ' %'}
+                            {m.commission_percent == null ? 'Стандартная' : m.commission_percent + ' %'}{m.commission_base ? (m.commission_base === 'sales' ? ' · с продаж' : ' · с прибыли') : ''}
                           </td>}
                           {analytics && <><td className="px-3 py-3 text-right text-sm">{m.clients_total}</td>
                           <td className="px-3 py-3 text-right text-sm">{m.stats.orders_count}</td>

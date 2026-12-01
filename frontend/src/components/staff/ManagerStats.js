@@ -37,7 +37,7 @@ export const ManagerStatsView = ({ stats }) => {
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
         <Kpi label="Продано на сумму" value={money(stats.revenue)} testid="stat-revenue" />
         <Kpi label="Прибыль" value={money(stats.profit)} accent={stats.profit >= 0 ? 'text-emerald-600' : 'text-rose-600'} testid="stat-profit" />
-        <Kpi label={`Вознаграждение (${stats.commission_percent}%${stats.commission_individual ? ', инд.' : ''})`} value={money(stats.commission)} accent="text-teal-600" testid="stat-commission" />
+        <Kpi label={`Вознаграждение (${stats.commission_percent}% ${stats.commission_base === 'sales' ? 'с продаж' : 'с прибыли'}${stats.commission_individual ? ', инд.' : ''})`} value={money(stats.commission)} accent="text-teal-600" testid="stat-commission" />
         <Kpi label="Ожидается по заказам в работе" value={money(stats.commission_expected)} accent="text-amber-600" testid="stat-commission-expected" />
         <Kpi label="Заказов" value={stats.orders_count} testid="stat-orders" />
         <Kpi label="Клиентов с заказами" value={stats.clients_count} testid="stat-clients" />

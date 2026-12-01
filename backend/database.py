@@ -67,7 +67,7 @@ def create_token(user_id: str, auth_version: int = 0, *, partner_epoch: Optional
 DEFAULT_STATUS_CONDITIONS = {
     "retail": {"discount": 0, "delivery_cost": None, "deferral_days": 0, "credit_limit": 0},
     "wholesale": {"discount": 0, "delivery_cost": None, "deferral_days": 0, "credit_limit": 0},
-    "manager": {"commission_percent": 0},
+    "manager": {"commission_percent": 0, "commission_base": "profit"},
 }
 
 
@@ -101,6 +101,24 @@ def effective_conditions(user: dict, sc: dict) -> dict:
         "deferral_days": term,
         "credit_individual": bool(ind_credit),
     }
+
+
+COMMISSION_BASES = ("profit", "sales")
+
+
+async def manager_commission_terms(manager) -> tuple:
+    """(percent, base, individual) for a manager doc or id; base is 'profit' or 'sales'. Always the CURRENT terms."""
+    if isinstance(manager, str):
+        manager = await db.users.find_one({"id": manager, "role": "manager"}, {"_id": 0, "commission_percent": 1, "commission_base": 1}) or {}
+    std = (await get_status_conditions())["manager"]
+    individual = manager.get("commission_percent") is not None
+    pct = float(manager["commission_percent"] if individual else (std.get("commission_percent") or 0))
+    base = manager.get("commission_base") or std.get("commission_base") or "profit"
+    return pct, (base if base in COMMISSION_BASES else "profit"), individual
+
+
+def commission_amount(revenue: float, cost: float, pct: float, base: str) -> float:
+    return (revenue if base == "sales" else revenue - cost) * pct / 100
 
 
 async def manager_commission_percent(manager_id) -> Optional[float]:
