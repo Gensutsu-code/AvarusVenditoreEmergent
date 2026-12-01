@@ -213,7 +213,7 @@ export default function ManagerPage() {
     <div className="min-h-screen" data-testid="manager-page">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <h1 className="text-2xl md:text-3xl font-bold text-slate-800">Панель менеджера</h1>
-        <p className="text-sm text-slate-500 mb-5">{user.name}{tab === 'stats' && ' · в статистику попадают заказы закреплённых за вами клиентов, кроме отменённых'}</p>
+        <p className="text-sm text-slate-500 mb-5">{user.name}{tab === 'stats' && ' · доход начисляется за выполненные заказы ваших клиентов, оформленные или бывшие в работе на момент назначения'}</p>
         <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
           <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-slate-100">
             {tabs.map((t) => (

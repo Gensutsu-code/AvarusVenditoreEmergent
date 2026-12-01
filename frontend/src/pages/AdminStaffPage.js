@@ -49,7 +49,6 @@ const ManagerClients = ({ manager }) => {
   const [clients, setClients] = useState([]);
   const [all, setAll] = useState([]);
   const [search, setSearch] = useState('');
-  const [includePast, setIncludePast] = useState(false);
 
   const loadClients = useCallback(() => axios.get(`${API}/admin/staff/${manager.id}/clients`).then((r) => setClients(r.data)).catch(err), [manager.id]);
   useEffect(() => { loadClients(); }, [loadClients]);
@@ -61,8 +60,8 @@ const ManagerClients = ({ manager }) => {
   const bind = async (c) => {
     if (c.manager_id && !window.confirm(`Клиент сейчас закреплён за менеджером «${c.manager_name}». Перевести к «${manager.name}»?`)) return;
     try {
-      const r = await axios.post(`${API}/admin/staff/${manager.id}/clients`, { user_id: c.id, include_past_orders: includePast });
-      toast.success(includePast ? `Клиент привязан, прошлых заказов засчитано: ${r.data.past_orders_added}` : 'Клиент привязан');
+      const r = await axios.post(`${API}/admin/staff/${manager.id}/clients`, { user_id: c.id });
+      toast.success(r.data.open_orders_added ? `Клиент привязан, заказов в работе передано: ${r.data.open_orders_added}` : 'Клиент привязан');
       loadClients();
     } catch (e) { err(e); }
   };
@@ -92,10 +91,7 @@ const ManagerClients = ({ manager }) => {
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Имя, email или телефон" className="pl-9" data-testid="bind-client-search" />
           </div>
-          <label className="flex items-start gap-2 text-xs text-slate-600 mb-2 cursor-pointer">
-            <input type="checkbox" checked={includePast} onChange={(e) => setIncludePast(e.target.checked)} className="w-4 h-4 mt-0.5 accent-teal-500" data-testid="bind-include-past" />
-            Засчитать менеджеру прошлые заказы клиента (без этого в статистику идут только заказы после привязки)
-          </label>
+          <p className="text-xs text-slate-600 mb-2" data-testid="bind-rules-hint">Менеджеру переходят только заказы клиента, которые ещё в работе. Выполненные и отменённые заказы до привязки ему не видны и в доход не идут.</p>
           <div className="space-y-1.5 max-h-64 overflow-y-auto">
             {candidates.length === 0 && <p className="text-sm text-slate-400">Клиенты не найдены</p>}
             {candidates.map((c) => (

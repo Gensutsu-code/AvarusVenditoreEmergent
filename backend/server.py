@@ -156,6 +156,16 @@ async def ensure_indexes():
     await db.chat_messages.create_index([("chat_id", 1), ("sender_type", 1), ("read", 1)])
 
 
+async def sync_manager_open_orders():
+    """Idempotent: open orders of assigned clients belong to the client's manager."""
+    from routes.staff import attach_open_orders
+    moved = 0
+    async for u in db.users.find({"role": "user", "manager_id": {"$nin": [None, ""]}}, {"_id": 0, "id": 1, "manager_id": 1}):
+        moved += await attach_open_orders(u["id"], u["manager_id"])
+    if moved:
+        logger.info(f"Manager attribution: {moved} open orders attached to current managers")
+
+
 async def remove_crypto_from_terms():
     """Idempotent: crypto payment was removed, drop it from the stored terms text."""
     doc = await db.settings.find_one({"key": "terms_of_service"}, {"_id": 0, "value": 1})
@@ -186,6 +196,10 @@ async def lifespan(app: FastAPI):
     # Start background task for checking expired orders
     task = asyncio.create_task(check_expired_orders_task())
     logger.info("Started background task: check_expired_orders_task")
+    try:
+        await sync_manager_open_orders()
+    except Exception as e:
+        logger.error(f"Manager orders sync failed: {e}")
     try:
         await remove_crypto_from_terms()
     except Exception as e:

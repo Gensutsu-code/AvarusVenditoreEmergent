@@ -76,7 +76,7 @@ function ManagerAssign({ user, update, managers }) {
   const save = () => {
     const name = managers.find(m => m.id === managerId)?.name || null;
     const request = managerId
-      ? () => axios.post(`${API}/admin/staff/${managerId}/clients`, { user_id: user.id, include_past_orders: false })
+      ? () => axios.post(`${API}/admin/staff/${managerId}/clients`, { user_id: user.id })
       : () => user.manager_id ? axios.delete(`${API}/admin/staff/${user.manager_id}/clients/${user.id}`) : Promise.resolve();
     run(request, { manager_id: managerId || null, manager_name: name }, 'Ответственный менеджер сохранён');
   };

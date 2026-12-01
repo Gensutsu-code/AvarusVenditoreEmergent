@@ -182,6 +182,9 @@ async def _cost_maps(orders):
     return cost_map, fallback
 
 
+CLOSED_ORDER_STATUSES = ("completed", "partially_fulfilled")
+
+
 async def _manager_stats(manager: dict, period: str, detailed: bool = True, client_id: Optional[str] = None):
     if period not in PERIOD_DAYS and period != "all":
         raise HTTPException(status_code=400, detail="Неизвестный период")
@@ -198,7 +201,7 @@ async def _manager_stats(manager: dict, period: str, detailed: bool = True, clie
     if not individual:
         pct = sc["manager"]["commission_percent"]
 
-    revenue = cost = commission = 0.0
+    revenue = cost = commission = expected = 0.0
     by_client, by_product, order_rows = {}, {}, []
     for o in orders:
         items = o.get("items", [])
@@ -223,7 +226,12 @@ async def _manager_stats(manager: dict, period: str, detailed: bool = True, clie
         cost += o_cost
         # the percent saved in the order at purchase time; older orders without it use the current one
         o_pct = o.get("manager_commission_percent")
-        commission += (goods - o_cost) * (pct if o_pct is None else o_pct) / 100
+        o_commission = (goods - o_cost) * (pct if o_pct is None else o_pct) / 100
+        # income accrues when the order is closed; orders still in work are shown as expected
+        if o.get("status") in CLOSED_ORDER_STATUSES:
+            commission += o_commission
+        else:
+            expected += o_commission
         bc = by_client.setdefault(o["user_id"], {"user_id": o["user_id"], "name": o.get("full_name") or "", "orders": 0, "revenue": 0.0, "profit": 0.0})
         bc["orders"] += 1
         bc["revenue"] += goods
@@ -236,6 +244,7 @@ async def _manager_stats(manager: dict, period: str, detailed: bool = True, clie
         "period": period, "orders_count": len(orders), "clients_count": len(by_client),
         "revenue": round(revenue, 2), "cost": round(cost, 2), "profit": round(profit, 2),
         "commission_percent": pct, "commission_individual": individual, "commission": round(max(0.0, commission), 2),
+        "commission_expected": round(max(0.0, expected), 2),
     }
     if detailed:
         names = {u["id"]: u for u in await db.users.find({"id": {"$in": list(by_client)}}, {"_id": 0, "id": 1, "name": 1, "email": 1}).to_list(len(by_client) or 1)}
@@ -497,6 +506,19 @@ async def manager_clients_admin(manager_id: str, user=Depends(get_current_user))
     return await db.users.find({"manager_id": manager_id, "role": "user"}, CLIENT_FIELDS).sort("name", 1).to_list(2000)
 
 
+OPEN_ORDER_STATUSES = ["pending", "processing", "partially_fulfilled"]
+
+
+async def attach_open_orders(user_id: str, manager_id: Optional[str]):
+    """Orders still in work move to the client's current manager; closed orders keep their owner."""
+    from database import manager_commission_percent
+    pct = await manager_commission_percent(manager_id) if manager_id else None
+    res = await db.orders.update_many(
+        {"user_id": user_id, "status": {"$in": OPEN_ORDER_STATUSES}, "partner_order": {"$ne": True}, "manager_id": {"$ne": manager_id}},
+        {"$set": {"manager_id": manager_id, "manager_commission_percent": pct}})
+    return res.modified_count
+
+
 @router.post("/admin/staff/{manager_id}/clients")
 async def bind_client(manager_id: str, data: BindIn, user=Depends(get_current_user)):
     _admin(user)
@@ -505,11 +527,8 @@ async def bind_client(manager_id: str, data: BindIn, user=Depends(get_current_us
     if not client:
         raise HTTPException(status_code=404, detail="Клиент не найден")
     await db.users.update_one({"id": data.user_id}, {"$set": {"manager_id": manager_id}})
-    moved = 0
-    if data.include_past_orders:
-        res = await db.orders.update_many({"user_id": data.user_id, "manager_id": None}, {"$set": {"manager_id": manager_id}})
-        moved = res.modified_count
-    return {"success": True, "past_orders_added": moved}
+    moved = await attach_open_orders(data.user_id, manager_id)
+    return {"success": True, "open_orders_added": moved}
 
 
 @router.delete("/admin/staff/{manager_id}/clients/{user_id}")
@@ -518,6 +537,7 @@ async def unbind_client(manager_id: str, user_id: str, user=Depends(get_current_
     res = await db.users.update_one({"id": user_id, "manager_id": manager_id}, {"$set": {"manager_id": None}})
     if res.matched_count == 0:
         raise HTTPException(status_code=404, detail="Клиент не привязан к этому менеджеру")
+    await attach_open_orders(user_id, None)
     return {"success": True}
 
 
@@ -642,16 +662,16 @@ async def manager_client_stats(user_id: str, period: str = "all", user=Depends(g
 
 @router.get("/manager/orders")
 async def manager_orders(user=Depends(get_current_user)):
-    """Orders of the manager's current clients plus orders already counted for him."""
+    """Only orders handled by this manager: placed after assignment or still open when the client was assigned."""
     _manager(user)
     clients = {c["id"]: c for c in await db.users.find({"manager_id": user["id"], "role": "user"}, {"_id": 0, "id": 1, "name": 1, "email": 1}).to_list(2000)}
-    orders = await db.orders.find({"$or": [{"manager_id": user["id"]}, {"user_id": {"$in": list(clients)}}], "partner_order": {"$ne": True}, "id": {"$nin": await db.partner_order_snapshots.distinct("_id")}}, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    orders = await db.orders.find({"manager_id": user["id"], "partner_order": {"$ne": True}, "id": {"$nin": await db.partner_order_snapshots.distinct("_id")}}, {"_id": 0}).sort("created_at", -1).to_list(1000)
     from database import manager_commission_percent
     cost_map, fallback = await _cost_maps(orders)
     cur_pct = await manager_commission_percent(user["id"]) or 0
     for o in orders:
         items = o.get("items", [])
-        counted = o.get("manager_id") == user["id"] and o.get("status") != "cancelled"
+        counted = o.get("status") != "cancelled"
         raw = sum((i.get("price") or 0) * (i.get("quantity") or 0) for i in items)
         delivery = 0 if o.get("delivery_points_used") else (o.get("delivery_fee") or 0)
         k = max(0.0, (o.get("total") or 0) - delivery) / raw if raw > 0 else 0
@@ -667,7 +687,7 @@ async def manager_orders(user=Depends(get_current_user)):
             total += i["_commission"] or 0
         o["_commission"] = round(max(0.0, total), 2) if counted else None
     return [{
-        "commission": o["_commission"],
+        "commission": o["_commission"], "commission_accrued": o.get("status") in CLOSED_ORDER_STATUSES,
         "id": o["id"], "created_at": o.get("created_at"), "status": o.get("status"), "total": o.get("total"), "paid": o.get("paid"),
         "payment_method": o.get("payment_method"), "client_name": (clients.get(o["user_id"]) or {}).get("name") or o.get("full_name"),
         "user_id": o["user_id"], "address": o.get("address"), "phone": o.get("phone"), "comment": o.get("comment"),
